@@ -224,11 +224,34 @@ test('geoapify: asks Places and autocomplete together, merges, keeps key server-
   assert.equal(body.results[0].url, 'https://pho.example');
   assert.match(body.attribution, /Geoapify/);
   assert.ok(!JSON.stringify(body).includes('secret-key'));
-  assert.deepEqual(urls.map((u) => u.pathname).sort(), ['/v1/geocode/autocomplete', '/v2/places']);
-  assert.equal(urls.find((u) => u.pathname === '/v2/places')!.searchParams.get('categories'), 'catering');
+  // "pho" is also a cuisine word, so Places is asked by name and by category.
+  assert.deepEqual(urls.map((u) => u.pathname).sort(), ['/v1/geocode/autocomplete', '/v2/places', '/v2/places']);
+  assert.deepEqual(
+    urls.filter((u) => u.pathname === '/v2/places').map((u) => u.searchParams.get('categories')).sort(),
+    ['catering', 'catering.restaurant.vietnamese'],
+  );
 
   await call('GET', '/places/search?q=PHO');
-  assert.equal(urls.length, 2, 'second identical search is served from cache');
+  assert.equal(urls.length, 3, 'second identical search is served from cache');
+});
+
+test('geoapify: a cuisine word also searches by category, so nearby places without it in their name show up', async () => {
+  const sanJose = { lat: 37.3382, lon: -121.8863 };
+  const feature = (id: string, name: string, lat: number, lon: number) => ({ properties: { place_id: id, name, lat, lon } });
+  const fakeFetch = (async (input: URL) => {
+    if (input.pathname === '/v2/places' && input.searchParams.get('name')) {
+      return new Response(JSON.stringify({ features: [feature('nagi', 'Ramen Nagi', 37.3236, -121.9475)] }));
+    }
+    if (input.pathname === '/v2/places') {
+      assert.equal(input.searchParams.get('categories'), 'catering.restaurant.ramen,catering.fast_food.ramen');
+      assert.ok(input.searchParams.get('bias')?.startsWith('proximity:'));
+      return new Response(JSON.stringify({ features: [feature('ore', 'Orenchi', 37.36, -121.99), feature('ht', 'Hukuya', 37.33, -121.89)] }));
+    }
+    return new Response(JSON.stringify({ results: [{ place_id: 'oak', name: 'Ramen Shop', lat: 37.83, lon: -122.25 }] }));
+  }) as typeof fetch;
+  const { call } = setup({ places: geoapifyProvider('k', fakeFetch), searchBias: sanJose, searchRadiusMiles: 50 });
+  const { body } = await call('GET', '/places/search?q=Ramen');
+  assert.deepEqual(body.results.map((r: { name: string }) => r.name), ['Hukuya', 'Ramen Nagi', 'Orenchi', 'Ramen Shop']);
 });
 
 test('geoapify: slow Places is skipped, autocomplete results still come back', async () => {
@@ -269,7 +292,8 @@ test('geoapify: a 400 with the area filter is retried without it', async () => {
   });
   const { body } = await call('GET', '/places/search?q=ramen');
   assert.equal(body.results[0].name, 'Ramen Nagi');
-  assert.equal(urls.filter((u) => !u.searchParams.get('filter')).length, 2);
+  // Places by name, Places by category ("ramen") and autocomplete are each retried once.
+  assert.equal(urls.filter((u) => !u.searchParams.get('filter')).length, 3);
 });
 
 test('search provider from env', () => {

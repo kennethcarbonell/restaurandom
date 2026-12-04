@@ -116,8 +116,8 @@ export const api = {
   logout: () => request<{ ok: true }>('POST', '/logout'),
 
   categories: () => request<Category[]>('GET', '/categories'),
-  createCategory: (input: { name: string; emoji?: string | null }) => request<Category>('POST', '/categories', input),
-  updateCategory: (id: number, input: { name?: string; emoji?: string | null }) =>
+  createCategory: (input: { name: string; emoji?: string | null; kind?: CategoryKind }) => request<Category>('POST', '/categories', input),
+  updateCategory: (id: number, input: { name?: string; emoji?: string | null; kind?: CategoryKind }) =>
     request<Category>('PATCH', `/categories/${id}`, input),
   deleteCategory: (id: number) => request<void>('DELETE', `/categories/${id}`),
 

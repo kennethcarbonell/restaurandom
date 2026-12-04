@@ -46,6 +46,8 @@ const isSingleEmoji = (v: string) =>
 const categoryInput = z.object({
   name: z.string().trim().min(1, 'Name is required').max(40),
   emoji: optionalText(32).refine((v) => v === null || isSingleEmoji(v), 'Pick a single emoji'),
+  /** The group: cuisine, style ("Type") or custom ("Other"). */
+  kind: z.enum(['cuisine', 'style', 'custom']).optional(),
 });
 
 const pickInput = z.object({

@@ -379,3 +379,21 @@ test('your own search location and radius drive search and distances', async () 
   assert.equal(reset.body.searchLocation, null);
   assert.equal(reset.body.searchRadiusMiles, null);
 });
+
+test('your categories can go in a group (Cuisine, Type, Other)', async () => {
+  const { call } = setup();
+  const peru = await call('POST', '/categories', { name: 'Peruvian', emoji: '🇵🇪', kind: 'cuisine' });
+  assert.equal(peru.body.kind, 'cuisine');
+  assert.equal(peru.body.builtIn, false);
+  const other = await call('POST', '/categories', { name: 'Date night' });
+  assert.equal(other.body.kind, 'custom');
+  const moved = await call('PATCH', `/categories/${other.body.id}`, { kind: 'style' });
+  assert.equal(moved.body.kind, 'style');
+  assert.equal((await call('POST', '/categories', { name: 'X', kind: 'nope' })).status, 400);
+
+  const list = (await call('GET', '/categories')).body as { name: string; kind: string; builtIn: boolean }[];
+  const cuisines = list.filter((c) => c.kind === 'cuisine').map((c) => c.name);
+  assert.ok(cuisines.indexOf('Peruvian') > cuisines.indexOf('Mexican'), 'sorted by name within the group');
+  const thai = list.find((c) => c.name === 'Thai') as unknown as { id: number };
+  assert.equal((await call('PATCH', `/categories/${thai.id}`, { kind: 'style' })).status, 409);
+});

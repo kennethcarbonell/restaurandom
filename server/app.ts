@@ -260,7 +260,8 @@ export function createApp(deps: {
         },
         AbortSignal.timeout(10_000),
       );
-      const results = nearestFirst(found, center, radius);
+      // Merged answers from several lookups: keep the nearest 25.
+      const results = nearestFirst(found, center, radius).slice(0, 25);
       return c.json({ results, attribution: places.attribution });
     } catch (err) {
       console.error('Place search failed:', err);

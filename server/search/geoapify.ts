@@ -20,6 +20,41 @@ type GeoProps = {
 
 const BASE = 'https://api.geoapify.com';
 
+// Geoapify food categories that a search word can stand for
+// (https://apidocs.geoapify.com/docs/places/#categories).
+const RESTAURANT = `afghan african american arab argentinian asian austrian balkan barbecue bavarian beef_bowl belgian bolivian
+  brazilian burger caribbean chicken chili chinese croatian cuban curry czech danish dumpling ethiopian european filipino
+  fish fish_and_chips french friture georgian german greek hawaiian hungarian indian indonesian international irish italian
+  jamaican japanese kebab korean latin_american lebanese malay malaysian mediterranean mexican moroccan nepalese noodle
+  oriental pakistani persian peruvian pita pizza portuguese ramen regional russian sandwich seafood soup spanish steak_house
+  sushi swedish syrian tacos taiwanese tapas tex-mex thai turkish ukrainian uzbek vietnamese western wings`.split(/\s+/);
+const FAST_FOOD = 'burger fish_and_chips hot_dog kebab noodle pita pizza ramen salad sandwich soup tacos tapas wings'.split(' ');
+const CAFE = 'bubble_tea cake coffee coffee_shop crepe dessert donut frozen_yogurt ice_cream tea waffle'.split(' ');
+const ALIASES: Record<string, string> = {
+  bbq: 'barbecue', taco: 'tacos', burgers: 'burger', noodles: 'noodle', dumplings: 'dumpling', sandwiches: 'sandwich',
+  steak: 'steak_house', steakhouse: 'steak_house', boba: 'bubble_tea', 'milk tea': 'bubble_tea', donuts: 'donut',
+  doughnut: 'donut', doughnuts: 'donut', crepes: 'crepe', waffles: 'waffle', 'hot dog': 'hot_dog', 'hot dogs': 'hot_dog',
+  'ice cream': 'ice_cream', froyo: 'frozen_yogurt', cafe: 'coffee_shop', pho: 'vietnamese', 'dim sum': 'chinese',
+  'tex mex': 'tex-mex', 'fried chicken': 'chicken', curries: 'curry', kebabs: 'kebab', pizzas: 'pizza', 'fish and chips': 'fish_and_chips',
+};
+
+/**
+ * When the search is a cuisine or food type ("ramen", "thai", "boba"), the
+ * Geoapify categories for it. Name search alone misses most of those places:
+ * a ramen shop is rarely called "… Ramen".
+ */
+export function foodCategories(text: string): string[] {
+  const t = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const key = (ALIASES[t] ?? t).replace(/ /g, '_');
+  const out = [
+    ...(RESTAURANT.includes(key) ? [`catering.restaurant.${key}`] : []),
+    ...(FAST_FOOD.includes(key) ? [`catering.fast_food.${key}`] : []),
+    ...(CAFE.includes(key) ? [`catering.cafe.${key}`] : []),
+  ];
+  if (key === 'coffee_shop' || key === 'coffee') out.push('catering.cafe.coffee', 'catering.cafe.coffee_shop');
+  return [...new Set(out)];
+}
+
 /** An error from Geoapify, with its status and message (never the API key). */
 export class GeoapifyError extends Error {
   status: number;
@@ -32,8 +67,9 @@ export class GeoapifyError extends Error {
 /**
  * Geoapify (https://apidocs.geoapify.com), free tier 3,000 credits/day.
  *
- * Each search asks two endpoints at once and merges the answers:
- * - Places API (food places, category "catering", matched by name), and
+ * Each search asks these at once and merges the answers:
+ * - Places API (food places, category "catering", matched by name),
+ * - Places API by category, when the search is a cuisine or food type, and
  * - geocoding autocomplete for points of interest, which handles partial
  *   and misspelled names better.
  * Places is often slow, so it gets a short time limit and is skipped when it
@@ -98,7 +134,11 @@ export function geoapifyProvider(
       if (q.near) area.bias = `proximity:${q.near.lon},${q.near.lat}`;
       if (q.near && q.radiusMeters) area.filter = `circle:${q.near.lon},${q.near.lat},${Math.round(q.radiusMeters)}`;
 
-      const [places, auto] = await Promise.allSettled([
+      // A cuisine/type word also gets a category search, which is fast and
+      // finds places whatever they're called.
+      const cats = q.near ? foodCategories(q.text) : [];
+
+      const [places, byCategory, auto] = await Promise.allSettled([
         q.near
           ? getWithFallback(
               '/v2/places',
@@ -106,12 +146,18 @@ export function geoapifyProvider(
               signal ? AbortSignal.any([signal, AbortSignal.timeout(placesTimeoutMs)]) : AbortSignal.timeout(placesTimeoutMs),
             )
           : Promise.resolve({ features: [] }), // Places needs a location to search around
+        cats.length
+          ? getWithFallback('/v2/places', { categories: cats.join(','), limit: '20', ...area }, signal)
+          : Promise.resolve({ features: [] }),
         getWithFallback('/v1/geocode/autocomplete', { text: q.text, type: 'amenity', format: 'json', limit, ...area }, signal),
       ]);
-      if (places.status === 'rejected' && auto.status === 'rejected') throw auto.reason;
+      if (places.status === 'rejected' && byCategory.status === 'rejected' && auto.status === 'rejected') throw auto.reason;
 
+      const features = (r: PromiseSettledResult<unknown>) =>
+        r.status === 'fulfilled' ? ((r.value as { features?: { properties: GeoProps }[] }).features ?? []).map((f) => f.properties) : [];
       const rows: GeoProps[] = [
-        ...(places.status === 'fulfilled' ? ((places.value as { features?: { properties: GeoProps }[] }).features ?? []).map((f) => f.properties) : []),
+        ...features(places),
+        ...features(byCategory),
         ...(auto.status === 'fulfilled' ? ((auto.value as { results?: GeoProps[] }).results ?? []) : []),
       ];
 

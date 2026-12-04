@@ -8,6 +8,7 @@ import { geoapifyProvider } from './search/geoapify.ts';
 import { withCache } from './search/cache.ts';
 import { providerFromEnv } from './search/index.ts';
 import type { PlaceSearchProvider } from './search/index.ts';
+import { markPartial, type PlaceResult } from './search/types.ts';
 import { Store } from './store.ts';
 
 function setup(
@@ -224,30 +225,36 @@ test('geoapify: asks Places and autocomplete together, merges, keeps key server-
   assert.equal(body.results[0].url, 'https://pho.example');
   assert.match(body.attribution, /Geoapify/);
   assert.ok(!JSON.stringify(body).includes('secret-key'));
-  // "pho" is also a cuisine word, so Places is asked by name and by category.
-  assert.deepEqual(urls.map((u) => u.pathname).sort(), ['/v1/geocode/autocomplete', '/v2/places', '/v2/places']);
-  assert.deepEqual(
-    urls.filter((u) => u.pathname === '/v2/places').map((u) => u.searchParams.get('categories')).sort(),
-    ['catering', 'catering.restaurant.vietnamese'],
-  );
+  // "pho" is a cuisine word, so Places is asked by category instead of by (slow) name.
+  assert.deepEqual(urls.map((u) => u.pathname).sort(), ['/v1/geocode/autocomplete', '/v2/places']);
+  assert.equal(urls.find((u) => u.pathname === '/v2/places')!.searchParams.get('categories'), 'catering.restaurant.vietnamese');
+  assert.equal(urls.find((u) => u.pathname === '/v2/places')!.searchParams.get('name'), null);
 
   await call('GET', '/places/search?q=PHO');
-  assert.equal(urls.length, 3, 'second identical search is served from cache');
+  assert.equal(urls.length, 2, 'second identical search is served from cache');
+
+  // Any other search asks Places by name, in the "catering" category.
+  await call('GET', '/places/search?q=in-n-out');
+  assert.equal(urls.find((u) => u.searchParams.get('name') === 'in-n-out')!.searchParams.get('categories'), 'catering');
 });
 
 test('geoapify: a cuisine word also searches by category, so nearby places without it in their name show up', async () => {
   const sanJose = { lat: 37.3382, lon: -121.8863 };
   const feature = (id: string, name: string, lat: number, lon: number) => ({ properties: { place_id: id, name, lat, lon } });
   const fakeFetch = (async (input: URL) => {
-    if (input.pathname === '/v2/places' && input.searchParams.get('name')) {
-      return new Response(JSON.stringify({ features: [feature('nagi', 'Ramen Nagi', 37.3236, -121.9475)] }));
-    }
     if (input.pathname === '/v2/places') {
       assert.equal(input.searchParams.get('categories'), 'catering.restaurant.ramen,catering.fast_food.ramen');
       assert.ok(input.searchParams.get('bias')?.startsWith('proximity:'));
       return new Response(JSON.stringify({ features: [feature('ore', 'Orenchi', 37.36, -121.99), feature('ht', 'Hukuya', 37.33, -121.89)] }));
     }
-    return new Response(JSON.stringify({ results: [{ place_id: 'oak', name: 'Ramen Shop', lat: 37.83, lon: -122.25 }] }));
+    return new Response(
+      JSON.stringify({
+        results: [
+          { place_id: 'oak', name: 'Ramen Shop', lat: 37.83, lon: -122.25 },
+          { place_id: 'nagi', name: 'Ramen Nagi', lat: 37.3236, lon: -121.9475 },
+        ],
+      }),
+    );
   }) as typeof fetch;
   const { call } = setup({ places: geoapifyProvider('k', fakeFetch), searchBias: sanJose, searchRadiusMiles: 50 });
   const { body } = await call('GET', '/places/search?q=Ramen');
@@ -299,6 +306,28 @@ test('geoapify: a stalled category search is cut off; the rest still comes back 
   assert.ok(Date.now() - started < 2000);
 });
 
+test('search cache: empty or cut-short answers are not kept', async () => {
+  let calls = 0;
+  let answer: PlaceResult[] = [];
+  const provider = withCache({
+    id: 'fake', label: 'Fake', attribution: '',
+    search: async () => (calls++, answer),
+    geocode: async () => [],
+  });
+  const q = { text: 'ramen' };
+  await provider.search(q);
+  await provider.search(q);
+  assert.equal(calls, 2, 'empty answer is asked again');
+  answer = markPartial([{ id: 'a', name: 'A', address: null, area: null, lat: null, lon: null, kinds: [], cuisines: [], url: null }]);
+  await provider.search(q);
+  await provider.search(q);
+  assert.equal(calls, 4, 'partial answer is asked again');
+  answer = [{ id: 'a', name: 'A', address: null, area: null, lat: null, lon: null, kinds: [], cuisines: [], url: null }];
+  await provider.search(q);
+  await provider.search(q);
+  assert.equal(calls, 5, 'a full answer is cached');
+});
+
 test('geoapify: a 400 with the area filter is retried without it', async () => {
   const urls: URL[] = [];
   const fakeFetch = (async (input: URL) => {
@@ -314,8 +343,8 @@ test('geoapify: a 400 with the area filter is retried without it', async () => {
   });
   const { body } = await call('GET', '/places/search?q=ramen');
   assert.equal(body.results[0].name, 'Ramen Nagi');
-  // Places by name, Places by category ("ramen") and autocomplete are each retried once.
-  assert.equal(urls.filter((u) => !u.searchParams.get('filter')).length, 3);
+  // Places by category ("ramen") and autocomplete are each retried once.
+  assert.equal(urls.filter((u) => !u.searchParams.get('filter')).length, 2);
 });
 
 test('search provider from env', () => {

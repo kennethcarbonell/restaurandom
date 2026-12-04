@@ -1,4 +1,4 @@
-import type { GeoLocation, PlaceQuery, PlaceResult, PlaceSearchProvider } from './types.ts';
+import { markPartial, type GeoLocation, type PlaceQuery, type PlaceResult, type PlaceSearchProvider } from './types.ts';
 
 type GeoProps = {
   place_id: string;
@@ -68,8 +68,8 @@ export class GeoapifyError extends Error {
  * Geoapify (https://apidocs.geoapify.com), free tier 3,000 credits/day.
  *
  * Each search asks these at once and merges the answers:
- * - Places API (food places, category "catering", matched by name),
- * - Places API by category, when the search is a cuisine or food type, and
+ * - Places API by category when the search is a cuisine or food type,
+ *   otherwise Places API by name (category "catering"), and
  * - geocoding autocomplete for points of interest, which handles partial
  *   and misspelled names better.
  * Places is often slow, so it gets a short time limit and is skipped when it
@@ -142,7 +142,9 @@ export function geoapifyProvider(
       const cats = q.near ? foodCategories(q.text) : [];
 
       const [places, byCategory, auto] = await Promise.allSettled([
-        q.near
+        // Name search on Places is slow (often 7-20 s). For a cuisine word the
+        // category search covers it, so only run it for other searches.
+        q.near && !cats.length
           ? getWithFallback(
               '/v2/places',
               { categories: 'catering', name: q.text, limit, ...area },
@@ -155,9 +157,13 @@ export function geoapifyProvider(
         // Autocomplete is fast and 1 credit per call whatever the limit, so ask for its maximum.
         getWithFallback('/v1/geocode/autocomplete', { text: q.text, type: 'amenity', format: 'json', limit: '20', ...area }, signal),
       ]);
-      for (const [what, r] of [['Places name search', places], ['Places category search', byCategory]] as const) {
-        if (r.status === 'rejected' && !(r.reason instanceof GeoapifyError)) {
-          console.warn(`Geoapify ${what} skipped: ${(r.reason as Error)?.name === 'TimeoutError' ? 'took too long' : String(r.reason)}`);
+      let partial = false;
+      for (const [what, r] of [['Places name search', places], ['Places category search', byCategory], ['autocomplete', auto]] as const) {
+        if (r.status === 'rejected') {
+          partial = true;
+          if (!(r.reason instanceof GeoapifyError)) {
+            console.warn(`Geoapify ${what} skipped: ${(r.reason as Error)?.name === 'TimeoutError' ? 'took too long' : String(r.reason)}`);
+          }
         }
       }
       if (places.status === 'rejected' && byCategory.status === 'rejected' && auto.status === 'rejected') throw auto.reason;
@@ -182,7 +188,7 @@ export function geoapifyProvider(
         seen.add(near);
         out.push(toResult(r));
       }
-      return out;
+      return partial ? markPartial(out) : out;
     },
 
     async geocode(text: string, near?: { lat: number; lon: number }, signal?: AbortSignal): Promise<GeoLocation[]> {

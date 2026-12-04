@@ -41,3 +41,13 @@ export interface PlaceSearchProvider {
 }
 
 export type GeoLocation = { label: string; lat: number; lon: number };
+
+/**
+ * Set on a result list when part of the search was cut off (e.g. a lookup
+ * took too long). Such lists, and empty ones, are not cached, so trying
+ * again can do better.
+ */
+export const PARTIAL = Symbol('partial results');
+export const isPartial = (results: PlaceResult[]) => (results as PlaceResult[] & { [PARTIAL]?: boolean })[PARTIAL] === true;
+export const markPartial = (results: PlaceResult[]) =>
+  Object.assign(results, { [PARTIAL]: true }) as PlaceResult[];

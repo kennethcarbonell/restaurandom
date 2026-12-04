@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Auth } from './auth.ts';
 import { ConflictError, NotFoundError, type Store } from './store.ts';
 import type { PlaceSearchProvider } from './search/index.ts';
+import { milesToMeters, nearestFirst } from './search/area.ts';
 
 type Env = { Variables: { userId: number } };
 
@@ -38,9 +39,13 @@ const spotInput = z.object({
   categoryIds: z.array(z.number().int().positive()).max(30).optional(),
 });
 
+const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
+const isSingleEmoji = (v: string) =>
+  [...graphemes.segment(v)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(v);
+
 const categoryInput = z.object({
   name: z.string().trim().min(1, 'Name is required').max(40),
-  emoji: optionalText(16),
+  emoji: optionalText(32).refine((v) => v === null || isSingleEmoji(v), 'Pick a single emoji'),
 });
 
 const pickInput = z.object({
@@ -72,6 +77,8 @@ export function createApp(deps: {
   auth: Auth;
   places: PlaceSearchProvider | null;
   searchBias?: { lat: number; lon: number };
+  /** Limit online search to this many miles around searchBias (0/undefined = no limit). */
+  searchRadiusMiles?: number;
 }) {
   const { store, auth, places } = deps;
   const api = new Hono<Env>();
@@ -189,10 +196,17 @@ export function createApp(deps: {
     const text = (c.req.query('q') ?? '').trim();
     if (text.length < 2) return c.json({ results: [], attribution: places.attribution });
     try {
-      const results = await places.search(
-        { text: text.slice(0, 120), near: deps.searchBias, limit: 10 },
+      const radius = deps.searchBias && deps.searchRadiusMiles ? deps.searchRadiusMiles : undefined;
+      const found = await places.search(
+        {
+          text: text.slice(0, 120),
+          near: deps.searchBias,
+          radiusMeters: radius ? milesToMeters(radius) : undefined,
+          limit: 10,
+        },
         AbortSignal.timeout(8000),
       );
+      const results = nearestFirst(found, deps.searchBias, radius);
       return c.json({ results, attribution: places.attribution });
     } catch (err) {
       console.error('Place search failed:', err);

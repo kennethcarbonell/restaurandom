@@ -10,10 +10,23 @@ import { providerFromEnv } from './search/index.ts';
 import type { PlaceSearchProvider } from './search/index.ts';
 import { Store } from './store.ts';
 
-function setup(opts: { password?: string; places?: PlaceSearchProvider | null } = {}) {
+function setup(
+  opts: {
+    password?: string;
+    places?: PlaceSearchProvider | null;
+    searchBias?: { lat: number; lon: number };
+    searchRadiusMiles?: number;
+  } = {},
+) {
   const store = new Store(openDb(':memory:'));
   const auth = new Auth({ password: opts.password, secret: 'test-secret', dataDir: '/nonexistent' });
-  const app = createApp({ store, auth, places: opts.places ?? null });
+  const app = createApp({
+    store,
+    auth,
+    places: opts.places ?? null,
+    searchBias: opts.searchBias,
+    searchRadiusMiles: opts.searchRadiusMiles,
+  });
   const call = async (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await app.request(`/api${url}`, {
       method,
@@ -220,4 +233,59 @@ test('search provider from env', () => {
   assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'geoapify', GEOAPIFY_API_KEY: 'k' })?.id, 'geoapify');
   assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'photon', PHOTON_URL: 'http://photon:2322' })?.id, 'photon');
   assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'none', GEOAPIFY_API_KEY: 'k' }), null);
+});
+
+test('emoji: one emoji only, and built-ins can take your own emoji', async () => {
+  const { call } = setup();
+  assert.equal((await call('POST', '/categories', { name: 'Late night', emoji: '🌙' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Flags', emoji: '🇵🇭' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Family', emoji: '👨‍👩‍👧' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Two', emoji: '🍕🍕' })).body.error, 'Pick a single emoji');
+  assert.equal((await call('POST', '/categories', { name: 'Text', emoji: 'ab' })).status, 400);
+
+  const thai = (await call('GET', '/categories')).body.find((c: { name: string }) => c.name === 'Thai');
+  const changed = await call('PATCH', `/categories/${thai.id}`, { emoji: '🍛' });
+  assert.equal(changed.body.emoji, '🍛');
+  assert.equal(changed.body.defaultEmoji, thai.emoji);
+  assert.equal((await call('PATCH', `/categories/${thai.id}`, { name: 'Siamese' })).status, 409);
+
+  const reset = await call('PATCH', `/categories/${thai.id}`, { emoji: null });
+  assert.equal(reset.body.emoji, thai.emoji);
+});
+
+test('online search: 50-mile circle around the center, nearest first', async () => {
+  const sanJose = { lat: 37.3382, lon: -121.8863 };
+  const urls: URL[] = [];
+  const feature = (name: string, lat: number, lon: number) => ({ properties: { place_id: name, name, lat, lon } });
+  const fakeFetch = (async (input: URL) => {
+    urls.push(input);
+    return new Response(
+      JSON.stringify({
+        features: [
+          feature('Oakland spot', 37.8044, -122.2712), // ~38 mi
+          feature('Sacramento spot', 38.5816, -121.4944), // ~88 mi, outside
+          feature('Santa Clara spot', 37.3541, -121.9552), // ~4 mi
+        ],
+      }),
+    );
+  }) as typeof fetch;
+
+  const { call } = setup({ places: geoapifyProvider('k', fakeFetch), searchBias: sanJose, searchRadiusMiles: 50 });
+  const { body } = await call('GET', '/places/search?q=spot');
+
+  assert.equal(urls[0].searchParams.get('filter'), 'circle:-121.8863,37.3382,80467');
+  assert.equal(urls[0].searchParams.get('bias'), 'proximity:-121.8863,37.3382');
+  assert.deepEqual(
+    body.results.map((r: { name: string }) => r.name),
+    ['Santa Clara spot', 'Oakland spot'],
+  );
+  assert.ok(body.results[0].distanceMiles > 3 && body.results[0].distanceMiles < 5);
+  assert.ok(body.results[1].distanceMiles > 30 && body.results[1].distanceMiles < 45);
+
+  // Radius 0 = no limit, still nearest first.
+  const open = setup({ places: geoapifyProvider('k', fakeFetch), searchBias: sanJose, searchRadiusMiles: 0 });
+  const all = (await open.call('GET', '/places/search?q=spot')).body.results;
+  assert.equal(all.length, 3);
+  assert.equal(all[2].name, 'Sacramento spot');
+  assert.equal(urls.at(-1)!.searchParams.get('filter'), null);
 });

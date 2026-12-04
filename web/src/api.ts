@@ -5,6 +5,8 @@ export type Category = {
   name: string;
   kind: CategoryKind;
   emoji: string | null;
+  /** Built-ins only: the emoji it ships with. */
+  defaultEmoji: string | null;
   builtIn: boolean;
   spotCount: number;
 };
@@ -41,6 +43,7 @@ export type PlaceResult = {
   kinds: string[];
   cuisines: string[];
   url: string | null;
+  distanceMiles?: number | null;
 };
 
 export type Session = {

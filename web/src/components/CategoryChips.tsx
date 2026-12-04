@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type Category } from '../api.ts';
 import { useData } from '../data.tsx';
+import { EmojiButton } from './EmojiPicker.tsx';
 
 const GROUPS: { kind: Category['kind']; label: string }[] = [
   { kind: 'custom', label: 'Yours' },
@@ -32,6 +33,7 @@ export function CategoryChips(props: {
   const cats = props.categories ?? data.categories;
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
+  const [newEmoji, setNewEmoji] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const toggle = (id: number) =>
@@ -41,10 +43,11 @@ export function CategoryChips(props: {
     const name = newName.trim();
     if (!name) return;
     try {
-      const cat = await api.createCategory({ name });
+      const cat = await api.createCategory({ name, emoji: newEmoji });
       data.setCategories([...data.categories, cat]);
       props.onChange([...props.selected, cat.id]);
       setNewName('');
+      setNewEmoji(null);
       setAdding(false);
       setError(null);
     } catch (e) {
@@ -80,6 +83,7 @@ export function CategoryChips(props: {
             </div>
             {g.kind === 'custom' && adding && (
               <div className="inline-add">
+                <EmojiButton value={newEmoji} onChange={setNewEmoji} hint={newName} />
                 <input
                   autoFocus
                   value={newName}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type Category } from '../api.ts';
+import { EmojiButton } from '../components/EmojiPicker.tsx';
 import { useData } from '../data.tsx';
 import { useToast } from '../toast.tsx';
 
@@ -7,8 +8,10 @@ export function CategoriesView() {
   const { categories, setCategories, refresh, session } = useData();
   const toast = useToast();
   const [name, setName] = useState('');
-  const [emoji, setEmoji] = useState('');
+  const [emoji, setEmoji] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const replace = (updated: Category) => setCategories(categories.map((x) => (x.id === updated.id ? updated : x)));
 
   const custom = categories.filter((c) => c.kind === 'custom');
   const builtIn = categories.filter((c) => c.builtIn);
@@ -16,10 +19,10 @@ export function CategoriesView() {
   const add = async () => {
     if (!name.trim()) return;
     try {
-      const cat = await api.createCategory({ name, emoji: emoji || null });
+      const cat = await api.createCategory({ name, emoji });
       setCategories([...categories, cat]);
       setName('');
-      setEmoji('');
+      setEmoji(null);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -42,14 +45,7 @@ export function CategoriesView() {
             void add();
           }}
         >
-          <input
-            className="emoji-input"
-            value={emoji}
-            maxLength={8}
-            placeholder="🙂"
-            aria-label="Emoji (optional)"
-            onChange={(e) => setEmoji(e.target.value)}
-          />
+          <EmojiButton value={emoji} onChange={setEmoji} hint={name} />
           <input value={name} maxLength={40} placeholder="New category" onChange={(e) => setName(e.target.value)} />
           <button className="btn small primary" type="submit">
             Add
@@ -62,7 +58,7 @@ export function CategoriesView() {
               <CustomCategoryRow
                 key={c.id}
                 c={c}
-                onChange={(updated) => setCategories(categories.map((x) => (x.id === updated.id ? updated : x)))}
+                onChange={replace}
                 onDelete={async () => {
                   await api.deleteCategory(c.id);
                   toast({ text: `Deleted “${c.name}”` });
@@ -76,11 +72,25 @@ export function CategoriesView() {
 
       <div className="card">
         <h2 className="card-title">Built in</h2>
+        <p className="muted small">Tap an emoji to swap it for one you like better.</p>
         <ul className="cat-list readonly">
           {builtIn.map((c) => (
             <li key={c.id}>
-              <span>
-                {c.emoji} {c.name}
+              <span className="cat-name">
+                <EmojiButton
+                  value={c.emoji}
+                  defaultEmoji={c.defaultEmoji}
+                  hint={c.name}
+                  label={`Change emoji for ${c.name}`}
+                  onChange={async (e) => {
+                    try {
+                      replace(await api.updateCategory(c.id, { emoji: e }));
+                    } catch (err) {
+                      toast({ text: (err as Error).message });
+                    }
+                  }}
+                />
+                {c.name}
               </span>
               <span className="muted small">{c.spotCount || ''}</span>
             </li>
@@ -104,7 +114,7 @@ function CustomCategoryRow(props: { c: Category; onChange: (c: Category) => void
   const { c } = props;
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(c.name);
-  const [emoji, setEmoji] = useState(c.emoji ?? '');
+  const [emoji, setEmoji] = useState<string | null>(c.emoji);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,7 +126,7 @@ function CustomCategoryRow(props: { c: Category; onChange: (c: Category) => void
           onSubmit={async (e) => {
             e.preventDefault();
             try {
-              props.onChange(await api.updateCategory(c.id, { name, emoji: emoji || null }));
+              props.onChange(await api.updateCategory(c.id, { name, emoji }));
               setEditing(false);
               setError(null);
             } catch (err) {
@@ -124,7 +134,7 @@ function CustomCategoryRow(props: { c: Category; onChange: (c: Category) => void
             }
           }}
         >
-          <input className="emoji-input" value={emoji} maxLength={8} onChange={(e) => setEmoji(e.target.value)} />
+          <EmojiButton value={emoji} onChange={setEmoji} hint={name} />
           <input value={name} maxLength={40} autoFocus onChange={(e) => setName(e.target.value)} />
           <button className="btn small primary" type="submit">
             Save

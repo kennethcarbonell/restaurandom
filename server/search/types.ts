@@ -13,12 +13,16 @@ export type PlaceResult = {
   /** Cuisine tags when the provider knows them, e.g. ["vietnamese"]. */
   cuisines: string[];
   url: string | null;
+  /** Miles from the search center; set by the server after searching. */
+  distanceMiles?: number | null;
 };
 
 export type PlaceQuery = {
   text: string;
   /** Bias results toward this point. */
   near?: { lat: number; lon: number };
+  /** Only return places within this many meters of `near`. */
+  radiusMeters?: number;
   limit?: number;
 };
 

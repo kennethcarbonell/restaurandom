@@ -38,9 +38,13 @@ const spotInput = z.object({
   categoryIds: z.array(z.number().int().positive()).max(30).optional(),
 });
 
+const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
+const isSingleEmoji = (v: string) =>
+  [...graphemes.segment(v)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(v);
+
 const categoryInput = z.object({
   name: z.string().trim().min(1, 'Name is required').max(40),
-  emoji: optionalText(16),
+  emoji: optionalText(32).refine((v) => v === null || isSingleEmoji(v), 'Pick a single emoji'),
 });
 
 const pickInput = z.object({

@@ -5,6 +5,8 @@ export type Category = {
   name: string;
   kind: CategoryKind;
   emoji: string | null;
+  /** Built-ins only: the emoji it ships with. */
+  defaultEmoji: string | null;
   builtIn: boolean;
   spotCount: number;
 };

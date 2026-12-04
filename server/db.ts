@@ -76,6 +76,15 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX visits_spot ON visits (spot_id, visited_at);
   `,
+  `
+  -- Per-user emoji choice for built-in categories (custom ones store it directly).
+  CREATE TABLE category_prefs (
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category_id  INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    emoji        TEXT,
+    PRIMARY KEY (user_id, category_id)
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {

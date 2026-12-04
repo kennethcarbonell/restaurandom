@@ -8,6 +8,8 @@ export type Category = {
   name: string;
   kind: CategoryKind;
   emoji: string | null;
+  /** For built-ins: the emoji it ships with (emoji may be the user's own pick). */
+  defaultEmoji: string | null;
   builtIn: boolean;
   spotCount: number;
 };
@@ -125,18 +127,20 @@ export class Store {
   listCategories(userId: number): Category[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.name, c.kind, c.emoji, c.user_id IS NULL AS built_in,
+        `SELECT c.id, c.name, c.kind, coalesce(p.emoji, c.emoji) AS emoji, c.emoji AS default_emoji, c.user_id IS NULL AS built_in,
            (SELECT count(*) FROM spot_categories sc JOIN spots s ON s.id = sc.spot_id
              WHERE sc.category_id = c.id AND s.user_id = ?) AS spot_count
          FROM categories c
+         LEFT JOIN category_prefs p ON p.category_id = c.id AND p.user_id = ?
          WHERE c.user_id IS NULL OR c.user_id = ?
          ORDER BY CASE c.kind WHEN 'custom' THEN 0 WHEN 'cuisine' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
       )
-      .all(userId, userId) as {
+      .all(userId, userId, userId) as {
       id: number;
       name: string;
       kind: CategoryKind;
       emoji: string | null;
+      default_emoji: string | null;
       built_in: number;
       spot_count: number;
     }[];
@@ -145,6 +149,7 @@ export class Store {
       name: r.name,
       kind: r.kind,
       emoji: r.emoji,
+      defaultEmoji: r.built_in === 1 ? r.default_emoji : null,
       builtIn: r.built_in === 1,
       spotCount: r.spot_count,
     }));
@@ -174,12 +179,39 @@ export class Store {
     if (!row) throw new NotFoundError('Category not found (built-in categories cannot be changed)');
   }
 
+  /**
+   * Custom categories: rename and change emoji. Built-in categories: only the
+   * emoji can change, and only for this user (emoji null = back to default).
+   */
   updateCategory(
     userId: number,
     id: number,
     input: { name?: string; emoji?: string | null },
   ): Category {
-    this.ownCategory(userId, id);
+    const cat = this.db
+      .prepare(`SELECT id, user_id, name FROM categories WHERE id = ? AND (user_id IS NULL OR user_id = ?)`)
+      .get(id, userId) as { id: number; user_id: number | null; name: string } | undefined;
+    if (!cat) throw new NotFoundError('Category not found');
+
+    if (cat.user_id === null) {
+      if (input.name !== undefined && input.name !== cat.name) {
+        throw new ConflictError('Built-in categories can’t be renamed. Make your own category instead.');
+      }
+      if (input.emoji !== undefined) {
+        if (input.emoji === null) {
+          this.db.prepare(`DELETE FROM category_prefs WHERE user_id = ? AND category_id = ?`).run(userId, id);
+        } else {
+          this.db
+            .prepare(
+              `INSERT INTO category_prefs (user_id, category_id, emoji) VALUES (?, ?, ?)
+               ON CONFLICT (user_id, category_id) DO UPDATE SET emoji = excluded.emoji`,
+            )
+            .run(userId, id, input.emoji);
+        }
+      }
+      return this.listCategories(userId).find((c) => c.id === id)!;
+    }
+
     if (input.name !== undefined) {
       this.assertCategoryNameFree(userId, input.name, id);
       this.db.prepare(`UPDATE categories SET name = ? WHERE id = ?`).run(input.name, id);

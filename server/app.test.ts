@@ -221,3 +221,21 @@ test('search provider from env', () => {
   assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'photon', PHOTON_URL: 'http://photon:2322' })?.id, 'photon');
   assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'none', GEOAPIFY_API_KEY: 'k' }), null);
 });
+
+test('emoji: one emoji only, and built-ins can take your own emoji', async () => {
+  const { call } = setup();
+  assert.equal((await call('POST', '/categories', { name: 'Late night', emoji: '🌙' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Flags', emoji: '🇵🇭' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Family', emoji: '👨‍👩‍👧' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Two', emoji: '🍕🍕' })).body.error, 'Pick a single emoji');
+  assert.equal((await call('POST', '/categories', { name: 'Text', emoji: 'ab' })).status, 400);
+
+  const thai = (await call('GET', '/categories')).body.find((c: { name: string }) => c.name === 'Thai');
+  const changed = await call('PATCH', `/categories/${thai.id}`, { emoji: '🍛' });
+  assert.equal(changed.body.emoji, '🍛');
+  assert.equal(changed.body.defaultEmoji, thai.emoji);
+  assert.equal((await call('PATCH', `/categories/${thai.id}`, { name: 'Siamese' })).status, 409);
+
+  const reset = await call('PATCH', `/categories/${thai.id}`, { emoji: null });
+  assert.equal(reset.body.emoji, thai.emoji);
+});

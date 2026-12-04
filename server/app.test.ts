@@ -480,6 +480,21 @@ test('your categories can go in a group (Cuisine, Type, Other)', async () => {
   const list = (await call('GET', '/categories')).body as { name: string; kind: string; builtIn: boolean }[];
   const cuisines = list.filter((c) => c.kind === 'cuisine').map((c) => c.name);
   assert.ok(cuisines.indexOf('Peruvian') > cuisines.indexOf('Mexican'), 'sorted by name within the group');
+
+  // Built-ins can move to another group for you, keeping a custom emoji, and move back.
+  const noodles = list.find((c) => c.name === 'Noodles') as unknown as { id: number; kind: string; emoji: string };
+  assert.equal(noodles.kind, 'style');
+  await call('PATCH', `/categories/${noodles.id}`, { emoji: '🍥' });
+  const toCuisine = await call('PATCH', `/categories/${noodles.id}`, { kind: 'cuisine' });
+  assert.equal(toCuisine.status, 200);
+  assert.equal(toCuisine.body.kind, 'cuisine');
+  assert.equal(toCuisine.body.emoji, '🍥');
+  await call('PATCH', `/categories/${noodles.id}`, { emoji: null });
+  const after = (await call('GET', '/categories')).body.find((c: { id: number }) => c.id === noodles.id);
+  assert.equal(after.kind, 'cuisine', 'resetting the emoji keeps the group');
+  assert.equal(after.emoji, noodles.emoji);
+  const back = await call('PATCH', `/categories/${noodles.id}`, { kind: 'style' });
+  assert.equal(back.body.kind, 'style');
   const thai = list.find((c) => c.name === 'Thai') as unknown as { id: number };
-  assert.equal((await call('PATCH', `/categories/${thai.id}`, { kind: 'style' })).status, 409);
+  assert.equal((await call('PATCH', `/categories/${thai.id}`, { name: 'Siam' })).status, 409, 'built-ins still can’t be renamed');
 });

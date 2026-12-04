@@ -6,6 +6,7 @@ import { useData } from '../data.tsx';
 import { suggestCategories } from '../placeCategories.ts';
 import { href, navigate } from '../router.ts';
 import { useToast } from '../toast.tsx';
+import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
 type FormState = {
   name: string;
@@ -242,6 +243,7 @@ export function SpotForm({ spotId, place, embedded }: { spotId?: number; place?:
           </a>
         )}
         <h1>{spotId ? 'Edit spot' : 'Add a spot'}</h1>
+        <ThemeToggle />
       </header>
       {formEl}
     </section>

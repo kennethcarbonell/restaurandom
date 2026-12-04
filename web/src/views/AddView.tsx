@@ -4,6 +4,7 @@ import { SearchArea } from '../components/SearchArea.tsx';
 import { useData } from '../data.tsx';
 import { href } from '../router.ts';
 import { SpotForm } from './SpotForm.tsx';
+import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
 /** The Add tab: "Custom spot" (default) and "Search a spot". */
 export function AddView({ mode }: { mode: 'custom' | 'search' }) {
@@ -15,6 +16,7 @@ export function AddView({ mode }: { mode: 'custom' | 'search' }) {
     <section className="view">
       <header className="view-header">
         <h1>Add a spot</h1>
+        <ThemeToggle />
       </header>
 
       <nav className="segmented subtabs" aria-label="How to add">

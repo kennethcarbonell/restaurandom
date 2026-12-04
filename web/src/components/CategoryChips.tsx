@@ -25,8 +25,8 @@ export function CategoryLabel({ c }: { c: Category }) {
  * Multi-select categories, grouped by Cuisine / Type / Other.
  *
  * - compact: every group's chips in one flowing list (used for filters).
- * - otherwise: chosen categories on top, and each group is a dropdown that
- *   opens to its chips; with `allowCreate`, each group can add a new one.
+ * - otherwise: chosen categories on top, then a tab per group that stays
+ *   in view while you pick; with `allowCreate`, each group can add a new one.
  */
 export function CategoryChips(props: {
   selected: number[];
@@ -37,7 +37,7 @@ export function CategoryChips(props: {
 }) {
   const data = useData();
   const cats = props.categories ?? data.categories;
-  const [open, setOpen] = useState<CategoryKind | null>(null);
+  const [tab, setTab] = useState<CategoryKind>('cuisine');
 
   const toggle = (id: number) =>
     props.onChange(props.selected.includes(id) ? props.selected.filter((x) => x !== id) : [...props.selected, id]);
@@ -70,10 +70,13 @@ export function CategoryChips(props: {
   }
 
   const chosen = props.selected.map((id) => cats.find((c) => c.id === id)).filter((c) => c !== undefined);
+  const groups = GROUPS.filter((g) => props.allowCreate || cats.some((c) => c.kind === g.kind));
+  const active = groups.find((g) => g.kind === tab) ?? groups[0];
+  const items = active ? cats.filter((c) => c.kind === active.kind) : [];
 
   return (
     <div className="category-picker">
-      {chosen.length > 0 ? (
+      {chosen.length > 0 && (
         <div className="chips chosen" aria-label="Chosen categories">
           {chosen.map((c) => (
             <button type="button" key={c.id} className="chip on" onClick={() => toggle(c.id)} aria-label={`Remove ${c.name}`}>
@@ -81,50 +84,44 @@ export function CategoryChips(props: {
             </button>
           ))}
         </div>
-      ) : (
-        <p className="muted small">None yet. Open a group below to choose.</p>
       )}
 
-      <div className="dropdowns">
-        {GROUPS.map((g) => {
-          const items = cats.filter((c) => c.kind === g.kind);
-          if (!items.length && !props.allowCreate) return null;
-          const count = items.filter((c) => props.selected.includes(c.id)).length;
-          const isOpen = open === g.kind;
-          return (
-            <div key={g.kind} className={isOpen ? 'dropdown open' : 'dropdown'}>
+      <div className="group-tabs">
+        {/* Group tabs always stay in view; picking a category never hides them. */}
+        <div className="segmented" role="tablist" aria-label="Category groups">
+          {groups.map((g) => {
+            const count = cats.filter((c) => c.kind === g.kind && props.selected.includes(c.id)).length;
+            return (
               <button
                 type="button"
-                className="dropdown-head"
-                aria-expanded={isOpen}
-                onClick={() => setOpen(isOpen ? null : g.kind)}
+                role="tab"
+                key={g.kind}
+                aria-selected={active?.kind === g.kind}
+                className={active?.kind === g.kind ? 'seg on' : 'seg'}
+                onClick={() => setTab(g.kind)}
               >
-                <span>{g.label}</span>
-                <span className="dropdown-meta">
-                  {count > 0 && <span className="count-pill">{count}</span>}
-                  <span className="caret" aria-hidden>
-                    ▾
-                  </span>
-                </span>
+                {g.label}
+                {count > 0 && <span className="count-pill">{count}</span>}
               </button>
-              {isOpen && (
-                <div className="dropdown-body">
-                  <div className="chips">{items.map(chip)}</div>
-                  {props.allowCreate && (
-                    <NewCategory
-                      kind={g.kind}
-                      placeholder={g.example}
-                      onCreated={(cat) => {
-                        data.setCategories([...data.categories, cat]);
-                        props.onChange([...props.selected, cat.id]);
-                      }}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+        {active && (
+          <div className="group-panel" role="tabpanel" aria-label={active.label}>
+            {items.length > 0 ? <div className="chips">{items.map(chip)}</div> : <p className="muted small">None yet.</p>}
+            {props.allowCreate && (
+              <NewCategory
+                key={active.kind}
+                kind={active.kind}
+                placeholder={active.example}
+                onCreated={(cat) => {
+                  data.setCategories([...data.categories, cat]);
+                  props.onChange([...props.selected, cat.id]);
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

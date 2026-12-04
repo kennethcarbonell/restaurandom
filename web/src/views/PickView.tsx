@@ -7,6 +7,7 @@ import { useData, useStoredState } from '../data.tsx';
 import { mapsUrl, relativeDays } from '../format.ts';
 import { href } from '../router.ts';
 import { useToast } from '../toast.tsx';
+import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
 type Filters = {
   categoryIds: number[];
@@ -127,6 +128,7 @@ export function PickView() {
       <section className="view pick-view">
         <header className="view-header">
           <h1>Where to eat?</h1>
+          <ThemeToggle />
         </header>
         <div className="empty big">
           <div className="empty-art" aria-hidden>
@@ -155,6 +157,7 @@ export function PickView() {
         >
           Filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}
         </button>
+        <ThemeToggle />
       </header>
 
       {showFilters && (

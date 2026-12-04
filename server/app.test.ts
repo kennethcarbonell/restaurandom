@@ -184,11 +184,11 @@ test('place search is off by default and maps provider results when on', async (
   assert.match(body.attribution, /OpenStreetMap/);
 });
 
-test('geoapify: maps Places results, falls back to autocomplete, keeps key server-side', async () => {
+test('geoapify: asks Places and autocomplete together, merges, keeps key server-side', async () => {
   const urls: URL[] = [];
   const fakeFetch = (async (input: URL) => {
     urls.push(input);
-    if (input.pathname === '/v2/places' && input.searchParams.get('name') === 'pho') {
+    if (input.pathname === '/v2/places') {
       return new Response(
         JSON.stringify({
           features: [
@@ -204,28 +204,72 @@ test('geoapify: maps Places results, falls back to autocomplete, keeps key serve
         }),
       );
     }
-    if (input.pathname === '/v2/places') return new Response(JSON.stringify({ features: [] }));
-    return new Response(JSON.stringify({ results: [{ place_id: 'z', name: 'Zanotto’s', city: 'San Jose' }] }));
+    return new Response(
+      JSON.stringify({
+        results: [
+          { place_id: 'abc', name: 'Pho Ha Noi', lat: 37.33, lon: -121.85 }, // duplicate of the Places hit
+          { place_id: 'z', name: 'Pho Kim Long', city: 'San Jose', lat: 37.4, lon: -121.9 },
+        ],
+      }),
+    );
   }) as typeof fetch;
 
   const provider = withCache(geoapifyProvider('secret-key', fakeFetch));
-  const { call } = setup({ places: provider });
+  const { call } = setup({ places: provider, searchBias: { lat: 37.3382, lon: -121.8863 } });
 
   const { body } = await call('GET', '/places/search?q=pho');
-  assert.equal(body.results[0].name, 'Pho Ha Noi');
+  assert.deepEqual(body.results.map((r: { name: string }) => r.name), ['Pho Ha Noi', 'Pho Kim Long']);
   assert.equal(body.results[0].area, 'Little Saigon');
   assert.deepEqual(body.results[0].cuisines, ['vietnamese', 'noodle']);
   assert.equal(body.results[0].url, 'https://pho.example');
   assert.match(body.attribution, /Geoapify/);
   assert.ok(!JSON.stringify(body).includes('secret-key'));
-  assert.equal(urls[0].searchParams.get('categories'), 'catering');
+  assert.deepEqual(urls.map((u) => u.pathname).sort(), ['/v1/geocode/autocomplete', '/v2/places']);
+  assert.equal(urls.find((u) => u.pathname === '/v2/places')!.searchParams.get('categories'), 'catering');
 
   await call('GET', '/places/search?q=PHO');
-  assert.equal(urls.length, 1, 'second identical search is served from cache');
+  assert.equal(urls.length, 2, 'second identical search is served from cache');
+});
 
-  const fallback = await call('GET', '/places/search?q=zanottos');
-  assert.equal(fallback.body.results[0].name, 'Zanotto’s');
-  assert.equal(urls.at(-1)!.pathname, '/v1/geocode/autocomplete');
+test('geoapify: slow Places is skipped, autocomplete results still come back', async () => {
+  const fakeFetch = ((input: URL, init?: RequestInit) => {
+    if (input.pathname === '/v2/places') {
+      // Never answers; only the abort ends it.
+      return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ results: [{ place_id: 'i', name: 'In-N-Out Burger', lat: 37.33, lon: -121.9 }] })));
+  }) as typeof fetch;
+  const { call } = setup({
+    places: geoapifyProvider('k', fakeFetch, { placesTimeoutMs: 50 }),
+    searchBias: { lat: 37.3382, lon: -121.8863 },
+    searchRadiusMiles: 50,
+  });
+  const started = Date.now();
+  // AbortSignal.timeout timers don't keep Node running on their own (the real server does).
+  const keepAlive = setInterval(() => {}, 1000);
+  const { status, body } = await call('GET', '/places/search?q=in-n-out');
+  clearInterval(keepAlive);
+  assert.equal(status, 200);
+  assert.equal(body.results[0].name, 'In-N-Out Burger');
+  assert.ok(Date.now() - started < 2000);
+});
+
+test('geoapify: a 400 with the area filter is retried without it', async () => {
+  const urls: URL[] = [];
+  const fakeFetch = (async (input: URL) => {
+    urls.push(input);
+    if (input.searchParams.get('filter')) return new Response(JSON.stringify({ message: 'bad filter' }), { status: 400 });
+    if (input.pathname === '/v2/places') return new Response(JSON.stringify({ features: [] }));
+    return new Response(JSON.stringify({ results: [{ place_id: 'x', name: 'Ramen Nagi', lat: 37.33, lon: -121.9 }] }));
+  }) as typeof fetch;
+  const { call } = setup({
+    places: geoapifyProvider('k', fakeFetch),
+    searchBias: { lat: 37.3382, lon: -121.8863 },
+    searchRadiusMiles: 50,
+  });
+  const { body } = await call('GET', '/places/search?q=ramen');
+  assert.equal(body.results[0].name, 'Ramen Nagi');
+  assert.equal(urls.filter((u) => !u.searchParams.get('filter')).length, 2);
 });
 
 test('search provider from env', () => {
@@ -288,4 +332,48 @@ test('online search: 50-mile circle around the center, nearest first', async () 
   assert.equal(all.length, 3);
   assert.equal(all[2].name, 'Sacramento spot');
   assert.equal(urls.at(-1)!.searchParams.get('filter'), null);
+});
+
+test('your own search location and radius drive search and distances', async () => {
+  const urls: URL[] = [];
+  const fakeFetch = (async (input: URL) => {
+    urls.push(input);
+    if (input.pathname === '/v2/places') return new Response(JSON.stringify({ features: [] }));
+    if (input.searchParams.get('type') === 'amenity') {
+      return new Response(
+        JSON.stringify({
+          results: [
+            { place_id: 'sf', name: 'SF spot', lat: 37.7749, lon: -122.4194 },
+            { place_id: 'sj', name: 'SJ spot', lat: 37.3382, lon: -121.8863 },
+          ],
+        }),
+      );
+    }
+    return new Response(JSON.stringify({ results: [{ formatted: 'San Francisco, CA, United States', lat: 37.7749, lon: -122.4194 }] }));
+  }) as typeof fetch;
+  const { call } = setup({
+    places: geoapifyProvider('k', fakeFetch),
+    searchBias: { lat: 37.3382, lon: -121.8863 },
+    searchRadiusMiles: 50,
+  });
+
+  const defaults = (await call('GET', '/settings')).body;
+  assert.equal(defaults.searchLocation, null);
+  assert.equal(defaults.defaults.searchRadiusMiles, 50);
+
+  const found = (await call('GET', '/places/geocode?q=san%20francisco')).body.results;
+  assert.equal(found[0].label, 'San Francisco, CA, United States');
+
+  const saved = await call('PATCH', '/settings', { searchLocation: found[0], searchRadiusMiles: 10 });
+  assert.equal(saved.body.searchLocation.label, 'San Francisco, CA, United States');
+  assert.equal(saved.body.searchRadiusMiles, 10);
+
+  const { body } = await call('GET', '/places/search?q=spot');
+  assert.deepEqual(body.results.map((r: { name: string }) => r.name), ['SF spot'], 'SJ is ~42 mi away, outside 10 mi');
+  assert.equal(body.results[0].distanceMiles, 0);
+  assert.equal(urls.at(-1)!.searchParams.get('filter'), 'circle:-122.4194,37.7749,16093');
+
+  const reset = await call('PATCH', '/settings', { searchLocation: null, searchRadiusMiles: null });
+  assert.equal(reset.body.searchLocation, null);
+  assert.equal(reset.body.searchRadiusMiles, null);
 });

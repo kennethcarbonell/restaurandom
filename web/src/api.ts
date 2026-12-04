@@ -46,6 +46,14 @@ export type PlaceResult = {
   distanceMiles?: number | null;
 };
 
+export type SearchLocation = { label: string; lat: number; lon: number };
+
+export type Settings = {
+  searchLocation: SearchLocation | null;
+  searchRadiusMiles: number | null;
+  defaults: { searchLocation: SearchLocation | null; searchRadiusMiles: number };
+};
+
 export type Session = {
   authRequired: boolean;
   signedIn: boolean;
@@ -122,6 +130,11 @@ export const api = {
   undoVisit: (id: number) => request<Spot>('DELETE', `/spots/${id}/visits/latest`),
 
   pick: (req: PickRequest) => request<PickResult>('POST', '/pick', req),
+
+  settings: () => request<Settings>('GET', '/settings'),
+  updateSettings: (input: { searchLocation?: SearchLocation | null; searchRadiusMiles?: number | null }) =>
+    request<Settings>('PATCH', '/settings', input),
+  geocode: (q: string) => request<{ results: SearchLocation[] }>('GET', `/places/geocode${qs({ q })}`),
 
   searchPlaces: (q: string) =>
     request<{ results: PlaceResult[]; attribution: string }>('GET', `/places/search${qs({ q })}`),

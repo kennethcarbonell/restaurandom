@@ -1,4 +1,4 @@
-import type { PlaceQuery, PlaceResult, PlaceSearchProvider } from './types.ts';
+import type { GeoLocation, PlaceQuery, PlaceResult, PlaceSearchProvider } from './types.ts';
 
 type GeoProps = {
   place_id: string;
@@ -20,21 +20,71 @@ type GeoProps = {
 
 const BASE = 'https://api.geoapify.com';
 
+/** An error from Geoapify, with its status and message (never the API key). */
+export class GeoapifyError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /**
  * Geoapify (https://apidocs.geoapify.com), free tier 3,000 credits/day.
- * Searches food places (category "catering") by name with the Places API, and
- * falls back to geocoding autocomplete for places Places can't match by name.
+ *
+ * Each search asks two endpoints at once and merges the answers:
+ * - Places API (food places, category "catering", matched by name), and
+ * - geocoding autocomplete for points of interest, which handles partial
+ *   and misspelled names better.
+ * Places is often slow, so it gets a short time limit and is skipped when it
+ * runs over. If a request is refused while an area filter is set, it is
+ * retried without the filter; the server still drops far-away results and
+ * sorts by distance.
  */
-export function geoapifyProvider(apiKey: string, fetchImpl: typeof fetch = fetch): PlaceSearchProvider {
+export function geoapifyProvider(
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch,
+  opts: { placesTimeoutMs?: number } = {},
+): PlaceSearchProvider {
+  // The Places API can take 10-20 s for name searches over a wide area, while
+  // autocomplete answers in 1-2 s. Places only gets this long; if it's slower,
+  // the autocomplete results are used on their own.
+  const placesTimeoutMs = opts.placesTimeoutMs ?? 3500;
   const get = async (path: string, params: Record<string, string>, signal?: AbortSignal) => {
     const url = new URL(path, BASE);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     url.searchParams.set('apiKey', apiKey);
     const res = await fetchImpl(url, { signal });
-    if (res.status === 401 || res.status === 403) throw new Error('Geoapify rejected the API key');
-    if (res.status === 429) throw new Error('Geoapify daily limit reached');
-    if (!res.ok) throw new Error(`Geoapify returned ${res.status}`);
+    if (!res.ok) {
+      const body = (await res.text().catch(() => '')).slice(0, 300);
+      let detail = body;
+      try {
+        const j = JSON.parse(body) as { message?: string; error?: string };
+        detail = j.message ?? j.error ?? body;
+      } catch {
+        // not JSON
+      }
+      const shown = { ...params };
+      console.error(`Geoapify ${path} returned ${res.status}: ${detail} params=${JSON.stringify(shown)}`);
+      if (res.status === 401 || res.status === 403) throw new GeoapifyError(res.status, 'Geoapify rejected the API key');
+      if (res.status === 429) throw new GeoapifyError(res.status, 'Geoapify daily limit reached');
+      throw new GeoapifyError(res.status, `Geoapify returned ${res.status}`);
+    }
     return res.json();
+  };
+
+  /** Runs a request; on a 400 with an area filter, tries again without the filter. */
+  const getWithFallback = async (path: string, params: Record<string, string>, signal?: AbortSignal) => {
+    try {
+      return await get(path, params, signal);
+    } catch (err) {
+      if (err instanceof GeoapifyError && err.status === 400 && params.filter) {
+        const { filter: _dropped, ...rest } = params;
+        if (path === '/v2/places' && !rest.bias) throw err;
+        return get(path, rest, signal);
+      }
+      throw err;
+    }
   };
 
   return {
@@ -43,25 +93,50 @@ export function geoapifyProvider(apiKey: string, fetchImpl: typeof fetch = fetch
     attribution: 'Powered by Geoapify · © OpenStreetMap contributors',
     async search(q: PlaceQuery, signal?: AbortSignal): Promise<PlaceResult[]> {
       const limit = String(q.limit ?? 10);
-      // bias=proximity makes Geoapify rank nearest first; filter=circle drops anything outside the radius.
-      const bias: Record<string, string> = q.near ? { bias: `proximity:${q.near.lon},${q.near.lat}` } : {};
-      if (q.near && q.radiusMeters) bias.filter = `circle:${q.near.lon},${q.near.lat},${Math.round(q.radiusMeters)}`;
+      // bias=proximity ranks nearest first; filter=circle keeps results inside the radius.
+      const area: Record<string, string> = {};
+      if (q.near) area.bias = `proximity:${q.near.lon},${q.near.lat}`;
+      if (q.near && q.radiusMeters) area.filter = `circle:${q.near.lon},${q.near.lat},${Math.round(q.radiusMeters)}`;
 
-      const places = (await get('/v2/places', { categories: 'catering', name: q.text, limit, ...bias }, signal)) as {
-        features?: { properties: GeoProps }[];
-      };
-      let rows = (places.features ?? []).map((f) => f.properties);
+      const [places, auto] = await Promise.allSettled([
+        q.near
+          ? getWithFallback(
+              '/v2/places',
+              { categories: 'catering', name: q.text, limit, ...area },
+              signal ? AbortSignal.any([signal, AbortSignal.timeout(placesTimeoutMs)]) : AbortSignal.timeout(placesTimeoutMs),
+            )
+          : Promise.resolve({ features: [] }), // Places needs a location to search around
+        getWithFallback('/v1/geocode/autocomplete', { text: q.text, type: 'amenity', format: 'json', limit, ...area }, signal),
+      ]);
+      if (places.status === 'rejected' && auto.status === 'rejected') throw auto.reason;
 
-      if (!rows.length) {
-        const auto = (await get(
-          '/v1/geocode/autocomplete',
-          { text: q.text, type: 'amenity', format: 'json', limit, ...bias },
-          signal,
-        )) as { results?: GeoProps[] };
-        rows = auto.results ?? [];
+      const rows: GeoProps[] = [
+        ...(places.status === 'fulfilled' ? ((places.value as { features?: { properties: GeoProps }[] }).features ?? []).map((f) => f.properties) : []),
+        ...(auto.status === 'fulfilled' ? ((auto.value as { results?: GeoProps[] }).results ?? []) : []),
+      ];
+
+      // Same place from both endpoints: keep the first (Places has richer data).
+      const seen = new Set<string>();
+      const out: PlaceResult[] = [];
+      for (const r of rows) {
+        if (!r.name) continue;
+        const key = r.place_id || `${r.name.toLowerCase()}|${r.lat?.toFixed(4)}|${r.lon?.toFixed(4)}`;
+        const near = `${r.name.toLowerCase()}|${r.lat?.toFixed(3)}|${r.lon?.toFixed(3)}`;
+        if (seen.has(key) || seen.has(near)) continue;
+        seen.add(key);
+        seen.add(near);
+        out.push(toResult(r));
       }
+      return out;
+    },
 
-      return rows.filter((r) => r.name).map(toResult);
+    async geocode(text: string, near?: { lat: number; lon: number }, signal?: AbortSignal): Promise<GeoLocation[]> {
+      const params: Record<string, string> = { text, format: 'json', limit: '5' };
+      if (near) params.bias = `proximity:${near.lon},${near.lat}`;
+      const body = (await get('/v1/geocode/autocomplete', params, signal)) as { results?: GeoProps[] };
+      return (body.results ?? [])
+        .filter((r) => r.lat != null && r.lon != null)
+        .map((r) => ({ label: r.formatted ?? r.name ?? text, lat: r.lat!, lon: r.lon! }));
     },
   };
 }

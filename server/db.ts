@@ -85,6 +85,16 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, category_id)
   );
   `,
+  `
+  -- Per-user search center and radius (NULL = use the server defaults).
+  CREATE TABLE user_settings (
+    user_id              INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    search_label         TEXT,
+    search_lat           REAL,
+    search_lon           REAL,
+    search_radius_miles  REAL
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {

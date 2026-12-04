@@ -1,4 +1,4 @@
-import type { PlaceQuery, PlaceResult, PlaceSearchProvider } from './types.ts';
+import type { GeoLocation, PlaceQuery, PlaceResult, PlaceSearchProvider } from './types.ts';
 
 type PhotonFeature = {
   geometry?: { coordinates?: [number, number] };
@@ -71,6 +71,28 @@ export function photonProvider(baseUrl: string, fetchImpl: typeof fetch = fetch)
             cuisines: [],
             url: null,
           };
+        });
+    },
+
+    async geocode(text: string, near?: { lat: number; lon: number }, signal?: AbortSignal): Promise<GeoLocation[]> {
+      const url = new URL('/api', baseUrl);
+      url.searchParams.set('q', text);
+      url.searchParams.set('limit', '5');
+      url.searchParams.set('lang', 'en');
+      if (near) {
+        url.searchParams.set('lat', String(near.lat));
+        url.searchParams.set('lon', String(near.lon));
+      }
+      const res = await fetchImpl(url, { signal });
+      if (!res.ok) throw new Error(`Photon returned ${res.status}`);
+      const body = (await res.json()) as { features?: PhotonFeature[] };
+      return (body.features ?? [])
+        .filter((f) => f.geometry?.coordinates)
+        .map((f) => {
+          const p = f.properties;
+          const label = [p.name, p.city, p.state, p.postcode].filter(Boolean).join(', ');
+          const [lon, lat] = f.geometry!.coordinates!;
+          return { label: label || text, lat, lon };
         });
     },
   };

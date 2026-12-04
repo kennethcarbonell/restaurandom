@@ -1015,6 +1015,40 @@ a:focus-visible {
   gap: 12px;
 }
 
+/* ---------- search location ---------- */
+
+.search-area {
+  padding: 10px 12px 10px 14px;
+  gap: 10px;
+}
+
+.search-area-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.search-area-text {
+  min-width: 0;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.location-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.location-panel > .field,
+.location-panel > .place-results {
+  width: 100%;
+}
+
 /* ---------- online search ---------- */
 
 .place-results {
@@ -1108,13 +1142,25 @@ a:focus-visible {
   opacity: 0.75;
 }
 
+.tab {
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
 .tab.on {
-  color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .tab.on .tab-icon {
   filter: none;
   opacity: 1;
+}
+
+/* The Add tab's icon is already a filled square; on the colored background flip it. */
+.tab-add.on .tab-icon {
+  background: var(--accent-text);
+  color: var(--accent);
 }
 
 .tab-add .tab-icon {

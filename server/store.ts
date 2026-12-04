@@ -61,6 +61,14 @@ export type SpotFilter = {
   excludeIds?: number[];
 };
 
+export type SearchLocation = { label: string; lat: number; lon: number };
+export type UserSettings = {
+  /** null = use the server's default center. */
+  searchLocation: SearchLocation | null;
+  /** null = use the server's default radius; 0 = no limit. */
+  searchRadiusMiles: number | null;
+};
+
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
 
@@ -384,6 +392,39 @@ export class Store {
       )
       .run(spotId);
     return this.getSpot(userId, spotId);
+  }
+
+  // ---------- settings ----------
+
+  getSettings(userId: number): UserSettings {
+    const r = this.db
+      .prepare(`SELECT search_label, search_lat, search_lon, search_radius_miles FROM user_settings WHERE user_id = ?`)
+      .get(userId) as
+      | { search_label: string | null; search_lat: number | null; search_lon: number | null; search_radius_miles: number | null }
+      | undefined;
+    return {
+      searchLocation:
+        r && r.search_lat != null && r.search_lon != null
+          ? { label: r.search_label ?? `${r.search_lat}, ${r.search_lon}`, lat: r.search_lat, lon: r.search_lon }
+          : null,
+      searchRadiusMiles: r?.search_radius_miles ?? null,
+    };
+  }
+
+  /** Fields left undefined keep their value; null resets to the server default. */
+  updateSettings(userId: number, input: Partial<UserSettings>): UserSettings {
+    const cur = this.getSettings(userId);
+    const loc = input.searchLocation === undefined ? cur.searchLocation : input.searchLocation;
+    const radius = input.searchRadiusMiles === undefined ? cur.searchRadiusMiles : input.searchRadiusMiles;
+    this.db
+      .prepare(
+        `INSERT INTO user_settings (user_id, search_label, search_lat, search_lon, search_radius_miles)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET search_label = excluded.search_label, search_lat = excluded.search_lat,
+           search_lon = excluded.search_lon, search_radius_miles = excluded.search_radius_miles`,
+      )
+      .run(userId, loc?.label ?? null, loc?.lat ?? null, loc?.lon ?? null, radius);
+    return this.getSettings(userId);
   }
 
   // ---------- randomizer ----------

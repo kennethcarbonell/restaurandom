@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createApp } from './app.ts';
+import { Auth } from './auth.ts';
+import { openDb } from './db.ts';
+import { photonProvider } from './search/photon.ts';
+import { geoapifyProvider } from './search/geoapify.ts';
+import { withCache } from './search/cache.ts';
+import { providerFromEnv } from './search/index.ts';
+import type { PlaceSearchProvider } from './search/index.ts';
+import { Store } from './store.ts';
+
+function setup(opts: { password?: string; places?: PlaceSearchProvider | null } = {}) {
+  const store = new Store(openDb(':memory:'));
+  const auth = new Auth({ password: opts.password, secret: 'test-secret', dataDir: '/nonexistent' });
+  const app = createApp({ store, auth, places: opts.places ?? null });
+  const call = async (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const res = await app.request(`/api${url}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
+  };
+  return { call, store };
+}
+
+test('built-in categories are seeded', async () => {
+  const { call } = setup();
+  const { body } = await call('GET', '/categories');
+  assert.ok(body.length >= 20);
+  assert.ok(body.some((c: { name: string }) => c.name === 'Vietnamese'));
+});
+
+test('create, search, update and delete a spot', async () => {
+  const { call } = setup();
+  const cats = (await call('GET', '/categories')).body;
+  const viet = cats.find((c: { name: string }) => c.name === 'Vietnamese').id;
+
+  const created = await call('POST', '/spots', {
+    name: 'Pho Ha Noi',
+    area: 'Little Saigon',
+    price: 1,
+    categoryIds: [viet],
+    url: 'example.com',
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.categoryIds, [viet]);
+  assert.equal(created.body.url, 'https://example.com');
+
+  await call('POST', '/spots', { name: 'Taco Bell' });
+
+  assert.equal((await call('GET', '/spots?q=saigon')).body.length, 1);
+  assert.equal((await call('GET', '/spots?q=vietnam')).body.length, 1, 'matches category names');
+  assert.equal((await call('GET', `/spots?categories=${viet}`)).body.length, 1);
+  assert.equal((await call('GET', '/spots?q=%25')).body.length, 0, 'LIKE wildcards are escaped');
+
+  const updated = await call('PATCH', `/spots/${created.body.id}`, { favorite: true, price: null });
+  assert.equal(updated.body.favorite, true);
+  assert.equal(updated.body.price, null);
+  assert.equal(updated.body.name, 'Pho Ha Noi');
+
+  assert.equal((await call('DELETE', `/spots/${created.body.id}`)).status, 204);
+  assert.equal((await call('GET', `/spots/${created.body.id}`)).status, 404);
+});
+
+test('validation errors are readable', async () => {
+  const { call } = setup();
+  const res = await call('POST', '/spots', { name: '  ' });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error, 'Name is required');
+  assert.equal((await call('POST', '/spots', { name: 'x', categoryIds: [99999] })).status, 404);
+});
+
+test('custom categories: create, rename, no duplicates, built-ins locked', async () => {
+  const { call } = setup();
+  const created = await call('POST', '/categories', { name: 'Date night', emoji: '💕' });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.kind, 'custom');
+  assert.equal((await call('POST', '/categories', { name: 'date NIGHT' })).status, 409);
+  assert.equal((await call('POST', '/categories', { name: 'mexican' })).status, 409);
+
+  const renamed = await call('PATCH', `/categories/${created.body.id}`, { name: 'Late night' });
+  assert.equal(renamed.body.name, 'Late night');
+
+  const builtIn = (await call('GET', '/categories')).body.find((c: { builtIn: boolean }) => c.builtIn);
+  assert.equal((await call('DELETE', `/categories/${builtIn.id}`)).status, 404);
+  assert.equal((await call('DELETE', `/categories/${created.body.id}`)).status, 204);
+});
+
+test('randomizer cycles through every match before repeating', async () => {
+  const { call } = setup();
+  for (const name of ['A', 'B', 'C']) await call('POST', '/spots', { name });
+  const seen: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const { body } = await call('POST', '/pick', { excludeIds: seen });
+    assert.equal(body.roundReset, false);
+    assert.ok(!seen.includes(body.spot.id));
+    seen.push(body.spot.id);
+  }
+  const again = await call('POST', '/pick', { excludeIds: seen });
+  assert.equal(again.body.roundReset, true);
+  assert.equal(again.body.poolSize, 3);
+});
+
+test('randomizer filters by price and recent visits', async () => {
+  const { call } = setup();
+  const cheap = (await call('POST', '/spots', { name: 'Cheap', price: 1 })).body;
+  await call('POST', '/spots', { name: 'Fancy', price: 4 });
+  const noPrice = (await call('POST', '/spots', { name: 'Unknown' })).body;
+
+  for (let i = 0; i < 10; i++) {
+    const { body } = await call('POST', '/pick', { prices: [1, 2] });
+    assert.notEqual(body.spot.name, 'Fancy');
+  }
+
+  await call('POST', `/spots/${cheap.id}/visits`);
+  const { body } = await call('POST', '/pick', { prices: [1], notVisitedWithinDays: 7 });
+  assert.equal(body.poolSize, 1);
+  assert.equal(body.spot.id, noPrice.id);
+
+  const visited = await call('GET', `/spots/${cheap.id}`);
+  assert.equal(visited.body.visitCount, 1);
+  const undone = await call('DELETE', `/spots/${cheap.id}/visits/latest`);
+  assert.equal(undone.body.visitCount, 0);
+});
+
+test('empty list picks nothing', async () => {
+  const { call } = setup();
+  const { body } = await call('POST', '/pick', {});
+  assert.equal(body.spot, null);
+  assert.equal(body.poolSize, 0);
+});
+
+test('password gate', async () => {
+  const { call } = setup({ password: 'tacos' });
+  assert.equal((await call('GET', '/spots')).status, 401);
+  assert.equal((await call('GET', '/session')).body.signedIn, false);
+  assert.equal((await call('POST', '/login', { password: 'nope' })).status, 401);
+
+  const ok = await call('POST', '/login', { password: 'tacos' });
+  assert.equal(ok.status, 200);
+  const cookie = ok.headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await call('GET', '/spots', undefined, { cookie })).status, 200);
+  assert.equal((await call('GET', '/spots', undefined, { cookie: cookie + 'x' })).status, 401);
+});
+
+test('place search is off by default and maps provider results when on', async () => {
+  assert.equal((await setup().call('GET', '/places/search?q=pho')).status, 501);
+
+  const fakeFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [
+          {
+            geometry: { coordinates: [-121.85, 37.33] },
+            properties: {
+              osm_type: 'N', osm_id: 42, osm_value: 'restaurant', name: 'Pho Ha Noi',
+              housenumber: '1', street: 'Story Rd', city: 'San Jose', state: 'California', district: 'East San Jose',
+            },
+          },
+        ],
+      }),
+    )) as typeof fetch;
+  const { call } = setup({ places: photonProvider('https://photon.example', fakeFetch) });
+  const { body } = await call('GET', '/places/search?q=pho');
+  assert.equal(body.results[0].name, 'Pho Ha Noi');
+  assert.equal(body.results[0].address, '1 Story Rd, San Jose, California');
+  assert.equal(body.results[0].lat, 37.33);
+  assert.match(body.attribution, /OpenStreetMap/);
+});
+
+test('geoapify: maps Places results, falls back to autocomplete, keeps key server-side', async () => {
+  const urls: URL[] = [];
+  const fakeFetch = (async (input: URL) => {
+    urls.push(input);
+    if (input.pathname === '/v2/places' && input.searchParams.get('name') === 'pho') {
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              properties: {
+                place_id: 'abc', name: 'Pho Ha Noi', address_line2: '1 Story Rd, San Jose, CA 95122',
+                suburb: 'Little Saigon', lat: 37.33, lon: -121.85,
+                categories: ['catering', 'catering.restaurant', 'catering.restaurant.vietnamese'],
+                datasource: { raw: { cuisine: 'vietnamese;noodle', website: 'https://pho.example' } },
+              },
+            },
+          ],
+        }),
+      );
+    }
+    if (input.pathname === '/v2/places') return new Response(JSON.stringify({ features: [] }));
+    return new Response(JSON.stringify({ results: [{ place_id: 'z', name: 'Zanotto’s', city: 'San Jose' }] }));
+  }) as typeof fetch;
+
+  const provider = withCache(geoapifyProvider('secret-key', fakeFetch));
+  const { call } = setup({ places: provider });
+
+  const { body } = await call('GET', '/places/search?q=pho');
+  assert.equal(body.results[0].name, 'Pho Ha Noi');
+  assert.equal(body.results[0].area, 'Little Saigon');
+  assert.deepEqual(body.results[0].cuisines, ['vietnamese', 'noodle']);
+  assert.equal(body.results[0].url, 'https://pho.example');
+  assert.match(body.attribution, /Geoapify/);
+  assert.ok(!JSON.stringify(body).includes('secret-key'));
+  assert.equal(urls[0].searchParams.get('categories'), 'catering');
+
+  await call('GET', '/places/search?q=PHO');
+  assert.equal(urls.length, 1, 'second identical search is served from cache');
+
+  const fallback = await call('GET', '/places/search?q=zanottos');
+  assert.equal(fallback.body.results[0].name, 'Zanotto’s');
+  assert.equal(urls.at(-1)!.pathname, '/v1/geocode/autocomplete');
+});
+
+test('search provider from env', () => {
+  assert.equal(providerFromEnv({}), null, 'geoapify without a key is off');
+  assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'geoapify', GEOAPIFY_API_KEY: 'k' })?.id, 'geoapify');
+  assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'photon', PHOTON_URL: 'http://photon:2322' })?.id, 'photon');
+  assert.equal(providerFromEnv({ SEARCH_PROVIDER: 'none', GEOAPIFY_API_KEY: 'k' }), null);
+});

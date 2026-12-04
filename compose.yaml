@@ -1,0 +1,22 @@
+# Restaurandom: one container. All data is one SQLite file in the
+# "restaurandom-data" volume.
+#
+#   cp .env.example .env     # fill in GEOAPIFY_API_KEY, optional APP_PASSWORD
+#   docker compose up -d     # pulls the prebuilt image from GitHub
+#   docker compose up -d --build   # or build from this folder instead
+services:
+  restaurandom:
+    image: ghcr.io/kennethcarbonell/restaurandom:latest
+    build: .
+    container_name: restaurandom
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - restaurandom-data:/data
+
+volumes:
+  restaurandom-data:

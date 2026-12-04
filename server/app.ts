@@ -1,0 +1,208 @@
+import { Hono } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
+import { z } from 'zod';
+import type { Auth } from './auth.ts';
+import { ConflictError, NotFoundError, type Store } from './store.ts';
+import type { PlaceSearchProvider } from './search/index.ts';
+
+type Env = { Variables: { userId: number } };
+
+const DEFAULT_USER_ID = 1;
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+const spotInput = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  area: optionalText(120),
+  address: optionalText(300),
+  price: z.number().int().min(1).max(4).nullish(),
+  notes: optionalText(2000),
+  url: z
+    .string()
+    .trim()
+    .max(500)
+    .nullish()
+    .transform((v) => (v ? (/^https?:\/\//i.test(v) ? v : `https://${v}`) : null)),
+  favorite: z.boolean().optional(),
+  lat: z.number().min(-90).max(90).nullish(),
+  lon: z.number().min(-180).max(180).nullish(),
+  source: optionalText(40),
+  sourceId: optionalText(200),
+  categoryIds: z.array(z.number().int().positive()).max(30).optional(),
+});
+
+const categoryInput = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(40),
+  emoji: optionalText(16),
+});
+
+const pickInput = z.object({
+  categoryIds: z.array(z.number().int().positive()).optional(),
+  categoryMatch: z.enum(['any', 'all']).optional(),
+  prices: z.array(z.number().int().min(1).max(4)).optional(),
+  favoritesOnly: z.boolean().optional(),
+  notVisitedWithinDays: z.number().int().min(0).max(365).optional(),
+  excludeIds: z.array(z.number().int().positive()).max(5000).optional(),
+  favoriteWeight: z.number().int().min(1).max(5).optional(),
+});
+
+const idParam = (raw: string) => {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) throw new HTTPException(404, { message: 'Not found' });
+  return id;
+};
+
+const intList = (raw: string | undefined) =>
+  raw
+    ? raw
+        .split(',')
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0)
+    : undefined;
+
+export function createApp(deps: {
+  store: Store;
+  auth: Auth;
+  places: PlaceSearchProvider | null;
+  searchBias?: { lat: number; lon: number };
+}) {
+  const { store, auth, places } = deps;
+  const api = new Hono<Env>();
+
+  api.onError((err, c) => {
+    if (err instanceof z.ZodError) {
+      return c.json({ error: err.issues[0]?.message ?? 'Invalid input', issues: err.issues }, 400);
+    }
+    if (err instanceof NotFoundError) return c.json({ error: err.message }, 404);
+    if (err instanceof ConflictError) return c.json({ error: err.message }, 409);
+    if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+    console.error(err);
+    return c.json({ error: 'Something went wrong' }, 500);
+  });
+
+  const body = async <T extends z.ZodType>(c: { req: { json: () => Promise<unknown> } }, schema: T) => {
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      throw new HTTPException(400, { message: 'Expected a JSON body' });
+    }
+    return schema.parse(raw) as z.infer<T>;
+  };
+
+  // ---------- public ----------
+
+  api.get('/health', (c) => c.json({ ok: true }));
+
+  api.get('/session', (c) => {
+    const userId = auth.enabled ? auth.verify(getCookie(c, auth.cookieName)) : DEFAULT_USER_ID;
+    return c.json({
+      authRequired: auth.enabled,
+      signedIn: userId !== null,
+      placesSearch: places ? { provider: places.id, label: places.label, attribution: places.attribution } : null,
+    });
+  });
+
+  api.post('/login', async (c) => {
+    if (!auth.enabled) return c.json({ ok: true });
+    const { password } = await body(c, z.object({ password: z.string().max(500) }));
+    if (!auth.checkPassword(password)) {
+      await new Promise((r) => setTimeout(r, 400)); // slow down guessing
+      return c.json({ error: 'Wrong password' }, 401);
+    }
+    setCookie(c, auth.cookieName, auth.issue(DEFAULT_USER_ID), {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: auth.maxAgeSeconds,
+      secure: new URL(c.req.url).protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https',
+    });
+    return c.json({ ok: true });
+  });
+
+  api.post('/logout', (c) => {
+    deleteCookie(c, auth.cookieName, { path: '/' });
+    return c.json({ ok: true });
+  });
+
+  // ---------- signed in ----------
+
+  api.use('*', async (c, next) => {
+    const userId = auth.enabled ? auth.verify(getCookie(c, auth.cookieName)) : DEFAULT_USER_ID;
+    if (userId === null) return c.json({ error: 'Sign in required' }, 401);
+    c.set('userId', userId);
+    await next();
+  });
+
+  // Categories
+  api.get('/categories', (c) => c.json(store.listCategories(c.var.userId)));
+  api.post('/categories', async (c) =>
+    c.json(store.createCategory(c.var.userId, await body(c, categoryInput)), 201),
+  );
+  api.patch('/categories/:id', async (c) =>
+    c.json(store.updateCategory(c.var.userId, idParam(c.req.param('id')), await body(c, categoryInput.partial()))),
+  );
+  api.delete('/categories/:id', (c) => {
+    store.deleteCategory(c.var.userId, idParam(c.req.param('id')));
+    return c.body(null, 204);
+  });
+
+  // Spots
+  api.get('/spots', (c) =>
+    c.json(
+      store.listSpots(c.var.userId, {
+        q: c.req.query('q'),
+        categoryIds: intList(c.req.query('categories')),
+        categoryMatch: c.req.query('match') === 'all' ? 'all' : 'any',
+        prices: intList(c.req.query('prices')),
+        favoritesOnly: c.req.query('favorites') === '1',
+      }),
+    ),
+  );
+  api.post('/spots', async (c) => c.json(store.createSpot(c.var.userId, await body(c, spotInput)), 201));
+  api.get('/spots/:id', (c) => c.json(store.getSpot(c.var.userId, idParam(c.req.param('id')))));
+  api.patch('/spots/:id', async (c) =>
+    c.json(store.updateSpot(c.var.userId, idParam(c.req.param('id')), await body(c, spotInput.partial()))),
+  );
+  api.delete('/spots/:id', (c) => {
+    store.deleteSpot(c.var.userId, idParam(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  api.post('/spots/:id/visits', (c) => c.json(store.addVisit(c.var.userId, idParam(c.req.param('id'))), 201));
+  api.delete('/spots/:id/visits/latest', (c) =>
+    c.json(store.undoLastVisit(c.var.userId, idParam(c.req.param('id')))),
+  );
+
+  // Randomizer
+  api.post('/pick', async (c) => c.json(store.pickRandom(c.var.userId, await body(c, pickInput))));
+
+  // External place search (optional)
+  api.get('/places/search', async (c) => {
+    if (!places) return c.json({ error: 'Online search is not set up on this server' }, 501);
+    const text = (c.req.query('q') ?? '').trim();
+    if (text.length < 2) return c.json({ results: [], attribution: places.attribution });
+    try {
+      const results = await places.search(
+        { text: text.slice(0, 120), near: deps.searchBias, limit: 10 },
+        AbortSignal.timeout(8000),
+      );
+      return c.json({ results, attribution: places.attribution });
+    } catch (err) {
+      console.error('Place search failed:', err);
+      return c.json({ error: `${places.label} search failed, try again in a bit` }, 502);
+    }
+  });
+
+  api.notFound((c) => c.json({ error: 'Not found' }, 404));
+
+  const app = new Hono();
+  app.route('/api', api);
+  return app;
+}

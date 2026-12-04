@@ -131,7 +131,10 @@ function PlaceSearch({ onPick, attribution }: { onPick: (p: PlaceResult) => void
           {results.map((r) => (
             <li key={r.id}>
               <button type="button" onClick={() => onPick(r)}>
-                <strong>{r.name}</strong>
+                <span className="place-title">
+                  <strong>{r.name}</strong>
+                  {r.distanceMiles != null && <span className="distance">{r.distanceMiles} mi</span>}
+                </span>
                 <span className="muted small">
                   {[r.address, [...r.cuisines, ...r.kinds][0]?.replace(/_/g, ' ')].filter(Boolean).join(' · ')}
                 </span>

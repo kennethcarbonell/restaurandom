@@ -1046,6 +1046,20 @@ a:focus-visible {
   background: var(--surface-2);
 }
 
+.place-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.distance {
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .attribution {
   font-size: 0.72rem;
   color: var(--muted);

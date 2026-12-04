@@ -53,7 +53,8 @@ Copy `.env.example` to `.env` next to `compose.yaml`. All settings are optional.
 | `SEARCH_PROVIDER` | Online search: `geoapify` (default), `photon`, or `none`. |
 | `GEOAPIFY_API_KEY` | Free key from [myprojects.geoapify.com](https://myprojects.geoapify.com) (3,000 searches/day). Without it, online search is hidden and everything else works. |
 | `PHOTON_URL` | Your own [Photon](https://github.com/komoot/photon) server, when `SEARCH_PROVIDER=photon`. |
-| `SEARCH_BIAS` | `lat,lon` to favor nearby results. Default San Jose (`37.3382,-121.8863`). |
+| `SEARCH_BIAS` | Center of online search as `lat,lon`. Default San Jose (`37.3382,-121.8863`). |
+| `SEARCH_RADIUS_MILES` | Only show places within this many miles of the center, nearest first. Default `50`; `0` = no limit. |
 
 The Geoapify key stays on the server; the browser only talks to Restaurandom. Searches are cached for a day to save credits. Results show "Powered by Geoapify · © OpenStreetMap contributors" as Geoapify's free plan requires.
 

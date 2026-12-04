@@ -43,7 +43,9 @@ export function geoapifyProvider(apiKey: string, fetchImpl: typeof fetch = fetch
     attribution: 'Powered by Geoapify · © OpenStreetMap contributors',
     async search(q: PlaceQuery, signal?: AbortSignal): Promise<PlaceResult[]> {
       const limit = String(q.limit ?? 10);
+      // bias=proximity makes Geoapify rank nearest first; filter=circle drops anything outside the radius.
       const bias: Record<string, string> = q.near ? { bias: `proximity:${q.near.lon},${q.near.lat}` } : {};
+      if (q.near && q.radiusMeters) bias.filter = `circle:${q.near.lon},${q.near.lat},${Math.round(q.radiusMeters)}`;
 
       const places = (await get('/v2/places', { categories: 'catering', name: q.text, limit, ...bias }, signal)) as {
         features?: { properties: GeoProps }[];

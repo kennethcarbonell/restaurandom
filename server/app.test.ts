@@ -10,10 +10,23 @@ import { providerFromEnv } from './search/index.ts';
 import type { PlaceSearchProvider } from './search/index.ts';
 import { Store } from './store.ts';
 
-function setup(opts: { password?: string; places?: PlaceSearchProvider | null } = {}) {
+function setup(
+  opts: {
+    password?: string;
+    places?: PlaceSearchProvider | null;
+    searchBias?: { lat: number; lon: number };
+    searchRadiusMiles?: number;
+  } = {},
+) {
   const store = new Store(openDb(':memory:'));
   const auth = new Auth({ password: opts.password, secret: 'test-secret', dataDir: '/nonexistent' });
-  const app = createApp({ store, auth, places: opts.places ?? null });
+  const app = createApp({
+    store,
+    auth,
+    places: opts.places ?? null,
+    searchBias: opts.searchBias,
+    searchRadiusMiles: opts.searchRadiusMiles,
+  });
   const call = async (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await app.request(`/api${url}`, {
       method,
@@ -238,4 +251,41 @@ test('emoji: one emoji only, and built-ins can take your own emoji', async () =>
 
   const reset = await call('PATCH', `/categories/${thai.id}`, { emoji: null });
   assert.equal(reset.body.emoji, thai.emoji);
+});
+
+test('online search: 50-mile circle around the center, nearest first', async () => {
+  const sanJose = { lat: 37.3382, lon: -121.8863 };
+  const urls: URL[] = [];
+  const feature = (name: string, lat: number, lon: number) => ({ properties: { place_id: name, name, lat, lon } });
+  const fakeFetch = (async (input: URL) => {
+    urls.push(input);
+    return new Response(
+      JSON.stringify({
+        features: [
+          feature('Oakland spot', 37.8044, -122.2712), // ~38 mi
+          feature('Sacramento spot', 38.5816, -121.4944), // ~88 mi, outside
+          feature('Santa Clara spot', 37.3541, -121.9552), // ~4 mi
+        ],
+      }),
+    );
+  }) as typeof fetch;
+
+  const { call } = setup({ places: geoapifyProvider('k', fakeFetch), searchBias: sanJose, searchRadiusMiles: 50 });
+  const { body } = await call('GET', '/places/search?q=spot');
+
+  assert.equal(urls[0].searchParams.get('filter'), 'circle:-121.8863,37.3382,80467');
+  assert.equal(urls[0].searchParams.get('bias'), 'proximity:-121.8863,37.3382');
+  assert.deepEqual(
+    body.results.map((r: { name: string }) => r.name),
+    ['Santa Clara spot', 'Oakland spot'],
+  );
+  assert.ok(body.results[0].distanceMiles > 3 && body.results[0].distanceMiles < 5);
+  assert.ok(body.results[1].distanceMiles > 30 && body.results[1].distanceMiles < 45);
+
+  // Radius 0 = no limit, still nearest first.
+  const open = setup({ places: geoapifyProvider('k', fakeFetch), searchBias: sanJose, searchRadiusMiles: 0 });
+  const all = (await open.call('GET', '/places/search?q=spot')).body.results;
+  assert.equal(all.length, 3);
+  assert.equal(all[2].name, 'Sacramento spot');
+  assert.equal(urls.at(-1)!.searchParams.get('filter'), null);
 });

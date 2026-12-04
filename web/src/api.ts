@@ -43,6 +43,7 @@ export type PlaceResult = {
   kinds: string[];
   cuisines: string[];
   url: string | null;
+  distanceMiles?: number | null;
 };
 
 export type Session = {

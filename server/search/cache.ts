@@ -15,7 +15,7 @@ export function withCache(
   return {
     ...provider,
     async search(q, signal) {
-      const key = JSON.stringify([q.text.trim().toLowerCase(), q.near, q.limit]);
+      const key = JSON.stringify([q.text.trim().toLowerCase(), q.near, q.radiusMeters, q.limit]);
       const hit = cache.get(key);
       if (hit && Date.now() - hit.at < ttlMs) {
         cache.delete(key); // refresh LRU position

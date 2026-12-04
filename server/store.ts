@@ -1,0 +1,392 @@
+import { randomInt } from 'node:crypto';
+import type { SQLInputValue } from 'node:sqlite';
+import { transaction, type DB } from './db.ts';
+import type { CategoryKind } from './seed.ts';
+
+export type Category = {
+  id: number;
+  name: string;
+  kind: CategoryKind;
+  emoji: string | null;
+  builtIn: boolean;
+  spotCount: number;
+};
+
+export type Spot = {
+  id: number;
+  name: string;
+  area: string | null;
+  address: string | null;
+  price: number | null;
+  notes: string | null;
+  url: string | null;
+  favorite: boolean;
+  lat: number | null;
+  lon: number | null;
+  source: string | null;
+  sourceId: string | null;
+  categoryIds: number[];
+  visitCount: number;
+  lastVisitedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SpotInput = {
+  name: string;
+  area?: string | null;
+  address?: string | null;
+  price?: number | null;
+  notes?: string | null;
+  url?: string | null;
+  favorite?: boolean;
+  lat?: number | null;
+  lon?: number | null;
+  source?: string | null;
+  sourceId?: string | null;
+  categoryIds?: number[];
+};
+
+export type SpotFilter = {
+  q?: string;
+  categoryIds?: number[];
+  /** 'any' = spot has at least one of the categories; 'all' = has every one. */
+  categoryMatch?: 'any' | 'all';
+  prices?: number[];
+  favoritesOnly?: boolean;
+  /** Leave out spots visited within this many days. */
+  notVisitedWithinDays?: number;
+  excludeIds?: number[];
+};
+
+export class NotFoundError extends Error {}
+export class ConflictError extends Error {}
+
+type SpotRow = {
+  id: number;
+  name: string;
+  area: string | null;
+  address: string | null;
+  price: number | null;
+  notes: string | null;
+  url: string | null;
+  favorite: number;
+  lat: number | null;
+  lon: number | null;
+  source: string | null;
+  source_id: string | null;
+  created_at: string;
+  updated_at: string;
+  category_ids: string | null;
+  visit_count: number;
+  last_visited_at: string | null;
+};
+
+const SPOT_SELECT = `
+  SELECT s.*,
+    (SELECT group_concat(category_id) FROM spot_categories sc WHERE sc.spot_id = s.id) AS category_ids,
+    (SELECT count(*) FROM visits v WHERE v.spot_id = s.id) AS visit_count,
+    (SELECT max(visited_at) FROM visits v WHERE v.spot_id = s.id) AS last_visited_at
+  FROM spots s
+`;
+
+function toSpot(r: SpotRow): Spot {
+  return {
+    id: r.id,
+    name: r.name,
+    area: r.area,
+    address: r.address,
+    price: r.price,
+    notes: r.notes,
+    url: r.url,
+    favorite: r.favorite === 1,
+    lat: r.lat,
+    lon: r.lon,
+    source: r.source,
+    sourceId: r.source_id,
+    categoryIds: r.category_ids ? r.category_ids.split(',').map(Number) : [],
+    visitCount: r.visit_count,
+    lastVisitedAt: r.last_visited_at,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+const now = () => new Date().toISOString();
+
+export class Store {
+  db: DB;
+  constructor(db: DB) {
+    this.db = db;
+  }
+
+  // ---------- categories ----------
+
+  listCategories(userId: number): Category[] {
+    const rows = this.db
+      .prepare(
+        `SELECT c.id, c.name, c.kind, c.emoji, c.user_id IS NULL AS built_in,
+           (SELECT count(*) FROM spot_categories sc JOIN spots s ON s.id = sc.spot_id
+             WHERE sc.category_id = c.id AND s.user_id = ?) AS spot_count
+         FROM categories c
+         WHERE c.user_id IS NULL OR c.user_id = ?
+         ORDER BY CASE c.kind WHEN 'custom' THEN 0 WHEN 'cuisine' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
+      )
+      .all(userId, userId) as {
+      id: number;
+      name: string;
+      kind: CategoryKind;
+      emoji: string | null;
+      built_in: number;
+      spot_count: number;
+    }[];
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      kind: r.kind,
+      emoji: r.emoji,
+      builtIn: r.built_in === 1,
+      spotCount: r.spot_count,
+    }));
+  }
+
+  private assertCategoryNameFree(userId: number, name: string, exceptId?: number) {
+    const clash = this.db
+      .prepare(
+        `SELECT id FROM categories WHERE (user_id IS NULL OR user_id = ?) AND lower(name) = lower(?) AND id IS NOT ?`,
+      )
+      .get(userId, name, exceptId ?? null);
+    if (clash) throw new ConflictError(`A category named "${name}" already exists`);
+  }
+
+  createCategory(userId: number, input: { name: string; emoji?: string | null }): Category {
+    this.assertCategoryNameFree(userId, input.name);
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO categories (user_id, name, kind, emoji) VALUES (?, ?, 'custom', ?)`)
+      .run(userId, input.name, input.emoji ?? null);
+    return this.listCategories(userId).find((c) => c.id === Number(lastInsertRowid))!;
+  }
+
+  private ownCategory(userId: number, id: number) {
+    const row = this.db
+      .prepare(`SELECT id FROM categories WHERE id = ? AND user_id = ?`)
+      .get(id, userId);
+    if (!row) throw new NotFoundError('Category not found (built-in categories cannot be changed)');
+  }
+
+  updateCategory(
+    userId: number,
+    id: number,
+    input: { name?: string; emoji?: string | null },
+  ): Category {
+    this.ownCategory(userId, id);
+    if (input.name !== undefined) {
+      this.assertCategoryNameFree(userId, input.name, id);
+      this.db.prepare(`UPDATE categories SET name = ? WHERE id = ?`).run(input.name, id);
+    }
+    if (input.emoji !== undefined) {
+      this.db.prepare(`UPDATE categories SET emoji = ? WHERE id = ?`).run(input.emoji, id);
+    }
+    return this.listCategories(userId).find((c) => c.id === id)!;
+  }
+
+  deleteCategory(userId: number, id: number) {
+    this.ownCategory(userId, id);
+    this.db.prepare(`DELETE FROM categories WHERE id = ?`).run(id);
+  }
+
+  private assertCategoriesUsable(userId: number, ids: number[]) {
+    if (!ids.length) return;
+    const found = this.db
+      .prepare(
+        `SELECT count(*) AS n FROM categories WHERE id IN (SELECT value FROM json_each(?))
+           AND (user_id IS NULL OR user_id = ?)`,
+      )
+      .get(JSON.stringify([...new Set(ids)]), userId) as { n: number };
+    if (found.n !== new Set(ids).size) throw new NotFoundError('Unknown category');
+  }
+
+  // ---------- spots ----------
+
+  listSpots(userId: number, f: SpotFilter = {}): Spot[] {
+    const where: string[] = ['s.user_id = @userId'];
+    const params: Record<string, SQLInputValue> = { userId };
+
+    if (f.q?.trim()) {
+      // Matches name, area, address, notes, or the name of any of its categories.
+      where.push(`(
+        s.name LIKE @q ESCAPE '\\' OR s.area LIKE @q ESCAPE '\\' OR s.address LIKE @q ESCAPE '\\'
+        OR s.notes LIKE @q ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM spot_categories sc JOIN categories c ON c.id = sc.category_id
+                   WHERE sc.spot_id = s.id AND c.name LIKE @q ESCAPE '\\')
+      )`);
+      params.q = `%${f.q.trim().replace(/[\\%_]/g, (m) => '\\' + m)}%`;
+    }
+    if (f.categoryIds?.length) {
+      params.cats = JSON.stringify([...new Set(f.categoryIds)]);
+      if (f.categoryMatch === 'all') {
+        params.catCount = new Set(f.categoryIds).size;
+        where.push(`(SELECT count(*) FROM spot_categories sc WHERE sc.spot_id = s.id
+                     AND sc.category_id IN (SELECT value FROM json_each(@cats))) = @catCount`);
+      } else {
+        where.push(`EXISTS (SELECT 1 FROM spot_categories sc WHERE sc.spot_id = s.id
+                     AND sc.category_id IN (SELECT value FROM json_each(@cats)))`);
+      }
+    }
+    if (f.prices?.length) {
+      // Spots without a price set still show up; they are "unknown", not excluded.
+      params.prices = JSON.stringify(f.prices);
+      where.push(`(s.price IS NULL OR s.price IN (SELECT value FROM json_each(@prices)))`);
+    }
+    if (f.favoritesOnly) where.push(`s.favorite = 1`);
+    if (f.notVisitedWithinDays && f.notVisitedWithinDays > 0) {
+      params.since = new Date(Date.now() - f.notVisitedWithinDays * 86_400_000).toISOString();
+      where.push(`NOT EXISTS (SELECT 1 FROM visits v WHERE v.spot_id = s.id AND v.visited_at >= @since)`);
+    }
+    if (f.excludeIds?.length) {
+      params.exclude = JSON.stringify(f.excludeIds);
+      where.push(`s.id NOT IN (SELECT value FROM json_each(@exclude))`);
+    }
+
+    const rows = this.db
+      .prepare(`${SPOT_SELECT} WHERE ${where.join(' AND ')} ORDER BY s.favorite DESC, s.name COLLATE NOCASE`)
+      .all(params) as SpotRow[];
+    return rows.map(toSpot);
+  }
+
+  getSpot(userId: number, id: number): Spot {
+    const row = this.db
+      .prepare(`${SPOT_SELECT} WHERE s.id = ? AND s.user_id = ?`)
+      .get(id, userId) as SpotRow | undefined;
+    if (!row) throw new NotFoundError('Spot not found');
+    return toSpot(row);
+  }
+
+  createSpot(userId: number, input: SpotInput): Spot {
+    this.assertCategoriesUsable(userId, input.categoryIds ?? []);
+    const id = transaction(this.db, () => {
+      const { lastInsertRowid } = this.db
+        .prepare(
+          `INSERT INTO spots (user_id, name, area, address, price, notes, url, favorite, lat, lon, source, source_id)
+           VALUES (@userId, @name, @area, @address, @price, @notes, @url, @favorite, @lat, @lon, @source, @sourceId)`,
+        )
+        .run({
+          userId,
+          name: input.name,
+          area: input.area ?? null,
+          address: input.address ?? null,
+          price: input.price ?? null,
+          notes: input.notes ?? null,
+          url: input.url ?? null,
+          favorite: input.favorite ? 1 : 0,
+          lat: input.lat ?? null,
+          lon: input.lon ?? null,
+          source: input.source ?? null,
+          sourceId: input.sourceId ?? null,
+        });
+      const id = Number(lastInsertRowid);
+      this.setSpotCategories(id, input.categoryIds ?? []);
+      return id;
+    });
+    return this.getSpot(userId, id);
+  }
+
+  updateSpot(userId: number, id: number, input: Partial<SpotInput>): Spot {
+    this.getSpot(userId, id);
+    if (input.categoryIds) this.assertCategoriesUsable(userId, input.categoryIds);
+    const columns: Record<keyof Omit<SpotInput, 'categoryIds'>, string> = {
+      name: 'name',
+      area: 'area',
+      address: 'address',
+      price: 'price',
+      notes: 'notes',
+      url: 'url',
+      favorite: 'favorite',
+      lat: 'lat',
+      lon: 'lon',
+      source: 'source',
+      sourceId: 'source_id',
+    };
+    transaction(this.db, () => {
+      const sets: string[] = [];
+      const params: Record<string, SQLInputValue> = { id };
+      for (const [key, col] of Object.entries(columns)) {
+        const value = input[key as keyof typeof columns];
+        if (value === undefined) continue;
+        sets.push(`${col} = @${key}`);
+        params[key] = typeof value === 'boolean' ? (value ? 1 : 0) : value;
+      }
+      sets.push(`updated_at = @updatedAt`);
+      params.updatedAt = now();
+      this.db.prepare(`UPDATE spots SET ${sets.join(', ')} WHERE id = @id`).run(params);
+      if (input.categoryIds) this.setSpotCategories(id, input.categoryIds);
+    });
+    return this.getSpot(userId, id);
+  }
+
+  deleteSpot(userId: number, id: number) {
+    const { changes } = this.db.prepare(`DELETE FROM spots WHERE id = ? AND user_id = ?`).run(id, userId);
+    if (!changes) throw new NotFoundError('Spot not found');
+  }
+
+  private setSpotCategories(spotId: number, categoryIds: number[]) {
+    this.db.prepare(`DELETE FROM spot_categories WHERE spot_id = ?`).run(spotId);
+    const insert = this.db.prepare(`INSERT INTO spot_categories (spot_id, category_id) VALUES (?, ?)`);
+    for (const cid of new Set(categoryIds)) insert.run(spotId, cid);
+  }
+
+  // ---------- visits ----------
+
+  addVisit(userId: number, spotId: number): Spot {
+    this.getSpot(userId, spotId);
+    this.db.prepare(`INSERT INTO visits (spot_id, visited_at) VALUES (?, ?)`).run(spotId, now());
+    return this.getSpot(userId, spotId);
+  }
+
+  /** Removes the most recent visit (for "oops, undo"). */
+  undoLastVisit(userId: number, spotId: number): Spot {
+    this.getSpot(userId, spotId);
+    this.db
+      .prepare(
+        `DELETE FROM visits WHERE id = (SELECT id FROM visits WHERE spot_id = ? ORDER BY visited_at DESC LIMIT 1)`,
+      )
+      .run(spotId);
+    return this.getSpot(userId, spotId);
+  }
+
+  // ---------- randomizer ----------
+
+  /**
+   * Picks a random spot matching the filter. `excludeIds` holds spots already
+   * shown this round; when every match has been shown, the round starts over.
+   * Favorites can be given extra weight.
+   */
+  pickRandom(
+    userId: number,
+    f: SpotFilter & { favoriteWeight?: number },
+  ): { spot: Spot | null; poolSize: number; remaining: number; roundReset: boolean } {
+    const pool = this.listSpots(userId, { ...f, excludeIds: undefined });
+    if (!pool.length) return { spot: null, poolSize: 0, remaining: 0, roundReset: false };
+
+    const excluded = new Set(f.excludeIds ?? []);
+    let candidates = pool.filter((s) => !excluded.has(s.id));
+    let roundReset = false;
+    if (!candidates.length) {
+      candidates = pool;
+      roundReset = true;
+    }
+
+    const weightOf = (s: Spot) => (s.favorite ? Math.max(1, Math.round(f.favoriteWeight ?? 1)) : 1);
+    const total = candidates.reduce((sum, s) => sum + weightOf(s), 0);
+    let ticket = randomInt(total);
+    let spot = candidates[0];
+    for (const s of candidates) {
+      ticket -= weightOf(s);
+      if (ticket < 0) {
+        spot = s;
+        break;
+      }
+    }
+    return { spot, poolSize: pool.length, remaining: candidates.length - 1, roundReset };
+  }
+}

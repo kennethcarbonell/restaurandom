@@ -1,0 +1,35 @@
+/** A place found through an external search provider, ready to save as a spot. */
+export type PlaceResult = {
+  /** Provider-specific id, stored on the spot as source_id. */
+  id: string;
+  name: string;
+  address: string | null;
+  /** Neighborhood or city, used as the spot's "area". */
+  area: string | null;
+  lat: number | null;
+  lon: number | null;
+  /** Provider's own category labels, e.g. "restaurant", "fast_food". */
+  kinds: string[];
+  /** Cuisine tags when the provider knows them, e.g. ["vietnamese"]. */
+  cuisines: string[];
+  url: string | null;
+};
+
+export type PlaceQuery = {
+  text: string;
+  /** Bias results toward this point. */
+  near?: { lat: number; lon: number };
+  limit?: number;
+};
+
+/**
+ * One external place search backend. To add a provider, implement this and
+ * register it in ./index.ts.
+ */
+export interface PlaceSearchProvider {
+  id: string;
+  label: string;
+  /** Text the UI must show beside results (licence terms of the data). */
+  attribution: string;
+  search(q: PlaceQuery, signal?: AbortSignal): Promise<PlaceResult[]>;
+}

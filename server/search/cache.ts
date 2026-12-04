@@ -1,8 +1,9 @@
-import type { PlaceSearchProvider } from './types.ts';
+import { isPartial, type PlaceSearchProvider } from './types.ts';
 
 /**
  * Wraps a provider with a small in-memory cache, so repeated searches (and
- * typing back over the same text) don't spend free-tier credits.
+ * typing back over the same text) don't spend free-tier credits. Empty or
+ * partial answers are not kept.
  */
 export function withCache(
   provider: PlaceSearchProvider,
@@ -23,6 +24,8 @@ export function withCache(
         return hit.value;
       }
       const value = await provider.search(q, signal);
+      // Don't remember "nothing found" or a search that was cut short: a retry may do better.
+      if (value.length === 0 || isPartial(value)) return value;
       cache.set(key, { at: Date.now(), value });
       if (cache.size > maxEntries) cache.delete(cache.keys().next().value!);
       return value;

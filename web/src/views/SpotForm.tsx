@@ -37,11 +37,30 @@ const fromSpot = (s?: Spot): FormState => ({
   sourceId: s?.sourceId ?? null,
 });
 
-export function SpotForm({ spotId }: { spotId?: number }) {
+/**
+ * Add or edit a spot. `place` pre-fills a new spot from an online search
+ * result; `embedded` drops the page header (when shown inside the Add tabs).
+ */
+export function SpotForm({ spotId, place, embedded }: { spotId?: number; place?: PlaceResult; embedded?: boolean }) {
   const { spots, categories, upsertSpot, removeSpot, session, loaded } = useData();
   const toast = useToast();
   const existing = spotId ? spots.find((s) => s.id === spotId) : undefined;
-  const [form, setForm] = useState<FormState>(() => fromSpot(existing));
+  const [form, setForm] = useState<FormState>(() => {
+    const base = fromSpot(existing);
+    if (!place) return base;
+    return {
+      ...base,
+      name: place.name,
+      address: place.address ?? '',
+      area: place.area ?? '',
+      url: place.url ?? '',
+      lat: place.lat,
+      lon: place.lon,
+      source: session.placesSearch?.provider ?? null,
+      sourceId: place.id,
+      categoryIds: suggestCategories(place, categories),
+    };
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -105,21 +124,6 @@ export function SpotForm({ spotId }: { spotId?: number }) {
     }
   };
 
-  const applyPlace = (p: PlaceResult) => {
-    setForm((f) => ({
-      ...f,
-      name: p.name,
-      address: p.address ?? f.address,
-      area: p.area ?? f.area,
-      url: p.url ?? f.url,
-      lat: p.lat,
-      lon: p.lon,
-      source: session.placesSearch?.provider ?? null,
-      sourceId: p.id,
-      categoryIds: [...new Set([...f.categoryIds, ...suggestCategories(p, categories)])],
-    }));
-  };
-
   if (spotId && loaded && !existing) {
     return (
       <section className="view">
@@ -133,19 +137,7 @@ export function SpotForm({ spotId }: { spotId?: number }) {
     );
   }
 
-  return (
-    <section className="view">
-      <header className="view-header">
-        {spotId && (
-          <a className="back" href={href.spot(spotId)} aria-label="Back">
-            ‹
-          </a>
-        )}
-        <h1>{spotId ? 'Edit spot' : 'Add a spot'}</h1>
-      </header>
-
-      {!spotId && session.placesSearch && <PlaceSearch onPick={applyPlace} attribution={session.placesSearch.attribution} />}
-
+  const formEl = (
       <form className="form" onSubmit={submit} noValidate>
         <label className="field">
           <span>Name</span>
@@ -237,87 +229,21 @@ export function SpotForm({ spotId }: { spotId?: number }) {
           )}
         </div>
       </form>
-    </section>
   );
-}
 
-/** Search an online place directory (when the server has one set up) to fill the form. */
-function PlaceSearch({ onPick, attribution }: { onPick: (p: PlaceResult) => void; attribution: string }) {
-  const [q, setQ] = useState('');
-  const [results, setResults] = useState<PlaceResult[]>([]);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [error, setError] = useState('');
-  const [picked, setPicked] = useState<string | null>(null);
-
-  useEffect(() => {
-    const text = q.trim();
-    if (text.length < 3) {
-      setResults([]);
-      setStatus('idle');
-      return;
-    }
-    let cancelled = false;
-    // Wait for a pause in typing so we stay well inside free API limits.
-    const t = window.setTimeout(async () => {
-      setStatus('loading');
-      try {
-        const res = await api.searchPlaces(text);
-        if (!cancelled) {
-          setResults(res.results);
-          setStatus('idle');
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setStatus('error');
-          setError((e as Error).message);
-        }
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(t);
-    };
-  }, [q]);
+  if (embedded) return formEl;
 
   return (
-    <div className="card place-search">
-      <label className="field">
-        <span>Find it online</span>
-        <input
-          type="search"
-          value={q}
-          placeholder="Search restaurants by name"
-          onChange={(e) => {
-            setQ(e.target.value);
-            setPicked(null);
-          }}
-        />
-      </label>
-      {status === 'loading' && <p className="muted small">Searching…</p>}
-      {status === 'error' && <p className="field-error">{error}</p>}
-      {results.length > 0 && !picked && (
-        <ul className="place-results">
-          {results.map((r) => (
-            <li key={r.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  onPick(r);
-                  setPicked(r.id);
-                }}
-              >
-                <strong>{r.name}</strong>
-                <span className="muted small">{[r.address, r.kinds[0]?.replace(/_/g, ' ')].filter(Boolean).join(' · ')}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {picked && <p className="muted small">Filled in below. Check the categories, then save.</p>}
-      {status === 'idle' && q.trim().length >= 3 && results.length === 0 && (
-        <p className="muted small">No matches. You can type it in below.</p>
-      )}
-      <p className="attribution">{attribution}</p>
-    </div>
+    <section className="view">
+      <header className="view-header">
+        {spotId && (
+          <a className="back" href={href.spot(spotId)} aria-label="Back">
+            ‹
+          </a>
+        )}
+        <h1>{spotId ? 'Edit spot' : 'Add a spot'}</h1>
+      </header>
+      {formEl}
+    </section>
   );
 }

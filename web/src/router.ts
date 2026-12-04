@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Tiny hash router: #/pick, #/spots, #/spots/12, #/spots/12/edit, #/add, #/categories.
+ * Tiny hash router: #/pick, #/spots, #/spots/12, #/spots/12/edit, #/add, #/add/search, #/categories.
  * Hash routes keep the back button working and need no server config.
  */
 export type Route =
@@ -9,7 +9,7 @@ export type Route =
   | { name: 'spots' }
   | { name: 'spot'; id: number }
   | { name: 'edit'; id: number }
-  | { name: 'add' }
+  | { name: 'add'; mode: 'custom' | 'search' }
   | { name: 'categories' };
 
 export function parseRoute(hash: string): Route {
@@ -20,7 +20,7 @@ export function parseRoute(hash: string): Route {
       if (Number.isInteger(id) && id > 0) return parts[2] === 'edit' ? { name: 'edit', id } : { name: 'spot', id };
       return { name: 'spots' };
     case 'add':
-      return { name: 'add' };
+      return { name: 'add', mode: parts[1] === 'search' ? 'search' : 'custom' };
     case 'categories':
       return { name: 'categories' };
     default:
@@ -34,6 +34,7 @@ export const href = {
   spot: (id: number) => `#/spots/${id}`,
   edit: (id: number) => `#/spots/${id}/edit`,
   add: '#/add',
+  addSearch: '#/add/search',
   categories: '#/categories',
 };
 

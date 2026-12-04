@@ -4,6 +4,7 @@ import { TabBar } from './components/TabBar.tsx';
 import { DataProvider, useData } from './data.tsx';
 import { useRoute } from './router.ts';
 import { ToastProvider } from './toast.tsx';
+import { AddView } from './views/AddView.tsx';
 import { CategoriesView } from './views/CategoriesView.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { PickView } from './views/PickView.tsx';
@@ -69,7 +70,7 @@ function Shell() {
         {route.name === 'spots' && <SpotsView />}
         {route.name === 'spot' && <SpotDetail id={route.id} />}
         {route.name === 'edit' && <SpotForm key={`edit-${route.id}`} spotId={route.id} />}
-        {route.name === 'add' && <SpotForm key="add" />}
+        {route.name === 'add' && <AddView mode={route.mode} />}
         {route.name === 'categories' && <CategoriesView />}
       </main>
       <TabBar route={route} />

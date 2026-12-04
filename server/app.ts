@@ -41,7 +41,7 @@ const spotInput = z.object({
 
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const isSingleEmoji = (v: string) =>
-  [...graphemes.segment(v)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(v);
+  [...graphemes.segment(v)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(v);
 
 const categoryInput = z.object({
   name: z.string().trim().min(1, 'Name is required').max(40),

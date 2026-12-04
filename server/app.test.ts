@@ -284,6 +284,8 @@ test('emoji: one emoji only, and built-ins can take your own emoji', async () =>
   assert.equal((await call('POST', '/categories', { name: 'Late night', emoji: '🌙' })).status, 201);
   assert.equal((await call('POST', '/categories', { name: 'Flags', emoji: '🇵🇭' })).status, 201);
   assert.equal((await call('POST', '/categories', { name: 'Family', emoji: '👨‍👩‍👧' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Number one', emoji: '1️⃣' })).status, 201);
+  assert.equal((await call('POST', '/categories', { name: 'Thumbs', emoji: '👍🏽' })).status, 201);
   assert.equal((await call('POST', '/categories', { name: 'Two', emoji: '🍕🍕' })).body.error, 'Pick a single emoji');
   assert.equal((await call('POST', '/categories', { name: 'Text', emoji: 'ab' })).status, 400);
 

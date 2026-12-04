@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { EMOJI_GROUPS, firstEmoji, matchEmoji } from '../emojiData.ts';
+import { EMOJI_GROUPS, firstEmoji, loadAllEmoji, matchEmoji, type EmojiGroup } from '../emojiData.ts';
 
 /**
  * Button showing the current emoji; tapping it opens a sheet to pick a new one.
@@ -53,6 +53,7 @@ function EmojiSheet(props: {
 }) {
   const [q, setQ] = useState('');
   const [custom, setCustom] = useState('');
+  const [all, setAll] = useState<EmojiGroup[]>([]);
   const sheetRef = useRef<HTMLDivElement>(null);
   const onClose = useRef(props.onClose);
   onClose.current = props.onClose;
@@ -69,8 +70,18 @@ function EmojiSheet(props: {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    loadAllEmoji()
+      .then((groups) => !cancelled && setAll(groups))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const suggested = useMemo(() => matchEmoji(props.hint ?? '', 8), [props.hint]);
-  const results = useMemo(() => (q.trim() ? matchEmoji(q, 60) : null), [q]);
+  const results = useMemo(() => (q.trim() ? matchEmoji(q, 80, all) : null), [q, all]);
   const typed = firstEmoji(custom);
 
   const cell = (emoji: string) => (
@@ -100,7 +111,7 @@ function EmojiSheet(props: {
         <div className="sheet-head">
           <input
             type="search"
-            placeholder="Search: taco, coffee, date night…"
+            placeholder="Search: taco, thai, heart, dog…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             aria-label="Search emoji"
@@ -127,6 +138,13 @@ function EmojiSheet(props: {
               )}
               {EMOJI_GROUPS.map((g) => (
                 <section key={g.label}>
+                  <h3 className="emoji-group-label">{g.label}</h3>
+                  <div className="emoji-grid">{g.items.map(([e]) => cell(e))}</div>
+                </section>
+              ))}
+              {all.length > 0 && <h3 className="emoji-all-label">All emoji</h3>}
+              {all.map((g) => (
+                <section key={`all-${g.label}`}>
                   <h3 className="emoji-group-label">{g.label}</h3>
                   <div className="emoji-grid">{g.items.map(([e]) => cell(e))}</div>
                 </section>

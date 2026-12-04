@@ -943,6 +943,13 @@ a:focus-visible {
   margin: 12px 0 6px;
 }
 
+.emoji-all-label {
+  font-size: 0.95rem;
+  margin: 22px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 .emoji-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
@@ -951,6 +958,7 @@ a:focus-visible {
 
 .emoji-cell {
   height: 44px;
+  content-visibility: auto;
   border: 0;
   border-radius: 10px;
   background: transparent;

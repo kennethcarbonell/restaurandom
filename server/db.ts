@@ -95,6 +95,10 @@ const MIGRATIONS: string[] = [
     search_radius_miles  REAL
   );
   `,
+  `
+  -- Per-user group for built-in categories (NULL = the default group).
+  ALTER TABLE category_prefs ADD COLUMN kind TEXT;
+  `,
 ];
 
 export function openDb(file: string): DB {

@@ -4,6 +4,7 @@ import { useData } from '../data.tsx';
 import { mapsUrl, priceLabel, relativeDays } from '../format.ts';
 import { href } from '../router.ts';
 import { useToast } from '../toast.tsx';
+import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
 export function SpotDetail({ id }: { id: number }) {
   const { spots, upsertSpot, loaded } = useData();
@@ -53,6 +54,7 @@ export function SpotDetail({ id }: { id: number }) {
         >
           {spot.favorite ? '★' : '☆'}
         </button>
+        <ThemeToggle />
       </header>
 
       <div className="card detail">

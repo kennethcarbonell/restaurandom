@@ -3,6 +3,7 @@ import { CategoryChips } from '../components/CategoryChips.tsx';
 import { SpotRow } from '../components/SpotCard.tsx';
 import { useData, useStoredState } from '../data.tsx';
 import { href } from '../router.ts';
+import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
 type Sort = 'name' | 'recent' | 'visited' | 'stale';
 
@@ -63,6 +64,7 @@ export function SpotsView() {
       <header className="view-header">
         <h1>Your spots</h1>
         <span className="count">{spots.length}</span>
+        <ThemeToggle />
       </header>
 
       <div className="search-bar">

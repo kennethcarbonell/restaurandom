@@ -135,13 +135,13 @@ export class Store {
   listCategories(userId: number): Category[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.name, c.kind, coalesce(p.emoji, c.emoji) AS emoji, c.emoji AS default_emoji, c.user_id IS NULL AS built_in,
+        `SELECT c.id, c.name, coalesce(p.kind, c.kind) AS kind, coalesce(p.emoji, c.emoji) AS emoji, c.emoji AS default_emoji, c.user_id IS NULL AS built_in,
            (SELECT count(*) FROM spot_categories sc JOIN spots s ON s.id = sc.spot_id
              WHERE sc.category_id = c.id AND s.user_id = ?) AS spot_count
          FROM categories c
          LEFT JOIN category_prefs p ON p.category_id = c.id AND p.user_id = ?
          WHERE c.user_id IS NULL OR c.user_id = ?
-         ORDER BY CASE c.kind WHEN 'cuisine' THEN 0 WHEN 'style' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
+         ORDER BY CASE coalesce(p.kind, c.kind) WHEN 'cuisine' THEN 0 WHEN 'style' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
       )
       .all(userId, userId, userId) as {
       id: number;
@@ -189,8 +189,8 @@ export class Store {
   }
 
   /**
-   * Custom categories: rename and change emoji. Built-in categories: only the
-   * emoji can change, and only for this user (emoji null = back to default).
+   * Custom categories: rename, change emoji or group. Built-in categories: the
+   * emoji and group can change, only for this user (emoji null = back to default).
    */
   updateCategory(
     userId: number,
@@ -206,21 +206,16 @@ export class Store {
       if (input.name !== undefined && input.name !== cat.name) {
         throw new ConflictError('Built-in categories can’t be renamed. Make your own category instead.');
       }
-      if (input.kind !== undefined && input.kind !== cat.kind) {
-        throw new ConflictError('Built-in categories can’t move to another group.');
-      }
-      if (input.emoji !== undefined) {
-        if (input.emoji === null) {
-          this.db.prepare(`DELETE FROM category_prefs WHERE user_id = ? AND category_id = ?`).run(userId, id);
-        } else {
-          this.db
-            .prepare(
-              `INSERT INTO category_prefs (user_id, category_id, emoji) VALUES (?, ?, ?)
-               ON CONFLICT (user_id, category_id) DO UPDATE SET emoji = excluded.emoji`,
-            )
-            .run(userId, id, input.emoji);
-        }
-      }
+      // Emoji and group are this user's own choice, kept in category_prefs.
+      const setPref = (column: 'emoji' | 'kind', value: string | null) => {
+        this.db.prepare(`INSERT OR IGNORE INTO category_prefs (user_id, category_id) VALUES (?, ?)`).run(userId, id);
+        this.db.prepare(`UPDATE category_prefs SET ${column} = ? WHERE user_id = ? AND category_id = ?`).run(value, userId, id);
+      };
+      if (input.kind !== undefined) setPref('kind', input.kind === cat.kind ? null : input.kind);
+      if (input.emoji !== undefined) setPref('emoji', input.emoji);
+      this.db
+        .prepare(`DELETE FROM category_prefs WHERE user_id = ? AND category_id = ? AND emoji IS NULL AND kind IS NULL`)
+        .run(userId, id);
       return this.listCategories(userId).find((c) => c.id === id)!;
     }
 

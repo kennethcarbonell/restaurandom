@@ -4,9 +4,9 @@ Save the food spots you like, then let Restaurandom pick where to eat.
 
 - **Pick for me**: a random spot from your own list, filtered by category, price, favorites, or "not somewhere we went this week". Rerolls don't repeat until every match has come up.
 - **Your spots**: name, categories, price, area, address, link, notes, favorite, and a visit log ("We're going!" / "We went here today").
-- **Categories**: built-in cuisines and types, plus your own, each in a group (Cuisine, Type or Other) with an emoji. On the Add screen each group is a dropdown.
+- **Categories**: built-in cuisines and types, plus your own, each in a group (Cuisine, Type or Other) with an emoji. Drag any category, built-in ones too, to another group on the Categories screen.
 - **Search**: instant search over your saved spots, plus optional online restaurant search (Geoapify) on the Add screen that fills in the form for you.
-- Built for phones first (add it to your home screen), works on desktop. Light, Dark, or match your phone (Categories → Appearance).
+- Built for phones first (add it to your home screen), works on desktop. Light, Dark, or match your device (the small button at the top right).
 - Optional password. Data is one SQLite file.
 
 ## Run it on Proxmox

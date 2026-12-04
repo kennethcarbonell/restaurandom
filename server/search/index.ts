@@ -3,7 +3,7 @@ import { geoapifyProvider } from './geoapify.ts';
 import { photonProvider } from './photon.ts';
 import type { PlaceSearchProvider } from './types.ts';
 
-export type { PlaceResult, PlaceQuery, PlaceSearchProvider } from './types.ts';
+export type { GeoLocation, PlaceResult, PlaceQuery, PlaceSearchProvider } from './types.ts';
 
 /**
  * Builds the online place search provider from env vars.

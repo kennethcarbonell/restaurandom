@@ -36,4 +36,8 @@ export interface PlaceSearchProvider {
   /** Text the UI must show beside results (licence terms of the data). */
   attribution: string;
   search(q: PlaceQuery, signal?: AbortSignal): Promise<PlaceResult[]>;
+  /** Look up a city, ZIP code or address, for setting the search location. */
+  geocode?(text: string, near?: { lat: number; lon: number }, signal?: AbortSignal): Promise<GeoLocation[]>;
 }
+
+export type GeoLocation = { label: string; lat: number; lon: number };

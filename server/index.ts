@@ -19,7 +19,8 @@ const places = providerFromEnv(env);
 
 const searchBias = parseLatLon(env.SEARCH_BIAS || '37.3382,-121.8863');
 const searchRadiusMiles = Math.max(0, Number(env.SEARCH_RADIUS_MILES ?? 50) || 0);
-const app = createApp({ store, auth, places, searchBias, searchRadiusMiles });
+const searchBiasLabel = env.SEARCH_BIAS_LABEL || (env.SEARCH_BIAS ? 'Server default' : 'San Jose, CA');
+const app = createApp({ store, auth, places, searchBias, searchBiasLabel, searchRadiusMiles });
 
 // In production the built web app is served from ./dist on the same port.
 const webDir = path.resolve('dist');

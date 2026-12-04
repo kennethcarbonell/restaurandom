@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type PlaceResult } from '../api.ts';
+import { SearchArea } from '../components/SearchArea.tsx';
 import { useData } from '../data.tsx';
 import { href } from '../router.ts';
 import { SpotForm } from './SpotForm.tsx';
@@ -71,6 +72,8 @@ function PlaceSearch({ onPick, attribution }: { onPick: (p: PlaceResult) => void
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'done'>('idle');
   const [error, setError] = useState('');
+  // Bumped when the search location changes, to re-run the search.
+  const [areaVersion, setAreaVersion] = useState(0);
 
   useEffect(() => {
     const text = q.trim();
@@ -100,16 +103,16 @@ function PlaceSearch({ onPick, attribution }: { onPick: (p: PlaceResult) => void
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [q]);
+  }, [q, areaVersion]);
 
   return (
     <div className="place-search">
+      <SearchArea onChange={() => setAreaVersion((v) => v + 1)} />
       <div className="search-bar">
         <input
           type="search"
           inputMode="search"
           value={q}
-          autoFocus
           placeholder="Search restaurants by name"
           aria-label="Search restaurants online"
           onChange={(e) => setQ(e.target.value)}

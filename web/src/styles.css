@@ -2,6 +2,7 @@
   --bg: #fff8f0;
   --surface: #ffffff;
   --surface-2: #fbefe3;
+  --seg-on: #ffffff;
   --text: #2a1f1a;
   --muted: #7d6a5f;
   --line: #eedfd1;
@@ -16,22 +17,42 @@
   color-scheme: light;
 }
 
+/* Dark colors: follow the phone unless the person picked Light or Dark. */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1714;
-    --surface: #26201c;
-    --surface-2: #312923;
-    --text: #f5ebe3;
-    --muted: #b3a196;
-    --line: #3c322b;
-    --accent: #ff7a50;
-    --accent-text: #1b1714;
-    --accent-soft: #4a2a1f;
+  :root:not([data-theme='light']) {
+    --bg: #171311;
+    --surface: #221c19;
+    --surface-2: #2d2521;
+  --seg-on: #463a33;
+    --seg-on: #463a33;
+    --text: #f6ece4;
+    --muted: #b5a397;
+    --line: #3a302a;
+    --accent: #ff7f57;
+    --accent-text: #1a1210;
+    --accent-soft: #46271d;
     --gold: #f5b83d;
-    --danger: #ff6b6b;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+    --danger: #ff7070;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);
     color-scheme: dark;
   }
+}
+
+:root[data-theme='dark'] {
+  --bg: #171311;
+  --surface: #221c19;
+  --surface-2: #2d2521;
+  --seg-on: #463a33;
+  --text: #f6ece4;
+  --muted: #b5a397;
+  --line: #3a302a;
+  --accent: #ff7f57;
+  --accent-text: #1a1210;
+  --accent-soft: #46271d;
+  --gold: #f5b83d;
+  --danger: #ff7070;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
 }
 
 * {
@@ -328,7 +349,7 @@ textarea {
 }
 
 .seg.on {
-  background: var(--surface);
+  background: var(--seg-on);
   color: var(--text);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
@@ -943,6 +964,13 @@ a:focus-visible {
   margin: 12px 0 6px;
 }
 
+.emoji-all-label {
+  font-size: 0.95rem;
+  margin: 22px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 .emoji-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
@@ -951,6 +979,7 @@ a:focus-visible {
 
 .emoji-cell {
   height: 44px;
+  content-visibility: auto;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -1013,6 +1042,40 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* ---------- search location ---------- */
+
+.search-area {
+  padding: 10px 12px 10px 14px;
+  gap: 10px;
+}
+
+.search-area-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.search-area-text {
+  min-width: 0;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.location-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.location-panel > .field,
+.location-panel > .place-results {
+  width: 100%;
 }
 
 /* ---------- online search ---------- */
@@ -1108,13 +1171,25 @@ a:focus-visible {
   opacity: 0.75;
 }
 
+.tab {
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
 .tab.on {
-  color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .tab.on .tab-icon {
   filter: none;
   opacity: 1;
+}
+
+/* The Add tab's icon is already a filled square; on the colored background flip it. */
+.tab-add.on .tab-icon {
+  background: var(--accent-text);
+  color: var(--accent);
 }
 
 .tab-add .tab-icon {
@@ -1223,4 +1298,94 @@ a:focus-visible {
   .toast-host {
     bottom: 32px;
   }
+}
+
+/* ---------- category dropdowns ---------- */
+
+.category-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chips.chosen .chip {
+  gap: 6px;
+}
+
+.dropdowns {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.dropdown + .dropdown {
+  border-top: 1px solid var(--line);
+}
+
+.dropdown-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dropdown.open .dropdown-head {
+  background: var(--surface-2);
+}
+
+.dropdown-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.count-pill {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.78rem;
+  line-height: 22px;
+  text-align: center;
+}
+
+.caret {
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.dropdown.open .caret {
+  transform: rotate(180deg);
+}
+
+.dropdown-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+
+.group-select {
+  margin-bottom: 10px;
+}
+
+.theme-switch .seg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }

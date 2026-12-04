@@ -61,6 +61,14 @@ export type SpotFilter = {
   excludeIds?: number[];
 };
 
+export type SearchLocation = { label: string; lat: number; lon: number };
+export type UserSettings = {
+  /** null = use the server's default center. */
+  searchLocation: SearchLocation | null;
+  /** null = use the server's default radius; 0 = no limit. */
+  searchRadiusMiles: number | null;
+};
+
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
 
@@ -133,7 +141,7 @@ export class Store {
          FROM categories c
          LEFT JOIN category_prefs p ON p.category_id = c.id AND p.user_id = ?
          WHERE c.user_id IS NULL OR c.user_id = ?
-         ORDER BY CASE c.kind WHEN 'custom' THEN 0 WHEN 'cuisine' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
+         ORDER BY CASE c.kind WHEN 'cuisine' THEN 0 WHEN 'style' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
       )
       .all(userId, userId, userId) as {
       id: number;
@@ -164,11 +172,12 @@ export class Store {
     if (clash) throw new ConflictError(`A category named "${name}" already exists`);
   }
 
-  createCategory(userId: number, input: { name: string; emoji?: string | null }): Category {
+  /** kind is the group: 'cuisine', 'style' (shown as "Type") or 'custom' (shown as "Other"). */
+  createCategory(userId: number, input: { name: string; emoji?: string | null; kind?: CategoryKind }): Category {
     this.assertCategoryNameFree(userId, input.name);
     const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO categories (user_id, name, kind, emoji) VALUES (?, ?, 'custom', ?)`)
-      .run(userId, input.name, input.emoji ?? null);
+      .prepare(`INSERT INTO categories (user_id, name, kind, emoji) VALUES (?, ?, ?, ?)`)
+      .run(userId, input.name, input.kind ?? 'custom', input.emoji ?? null);
     return this.listCategories(userId).find((c) => c.id === Number(lastInsertRowid))!;
   }
 
@@ -186,16 +195,19 @@ export class Store {
   updateCategory(
     userId: number,
     id: number,
-    input: { name?: string; emoji?: string | null },
+    input: { name?: string; emoji?: string | null; kind?: CategoryKind },
   ): Category {
     const cat = this.db
-      .prepare(`SELECT id, user_id, name FROM categories WHERE id = ? AND (user_id IS NULL OR user_id = ?)`)
-      .get(id, userId) as { id: number; user_id: number | null; name: string } | undefined;
+      .prepare(`SELECT id, user_id, name, kind FROM categories WHERE id = ? AND (user_id IS NULL OR user_id = ?)`)
+      .get(id, userId) as { id: number; user_id: number | null; name: string; kind: CategoryKind } | undefined;
     if (!cat) throw new NotFoundError('Category not found');
 
     if (cat.user_id === null) {
       if (input.name !== undefined && input.name !== cat.name) {
         throw new ConflictError('Built-in categories can’t be renamed. Make your own category instead.');
+      }
+      if (input.kind !== undefined && input.kind !== cat.kind) {
+        throw new ConflictError('Built-in categories can’t move to another group.');
       }
       if (input.emoji !== undefined) {
         if (input.emoji === null) {
@@ -218,6 +230,9 @@ export class Store {
     }
     if (input.emoji !== undefined) {
       this.db.prepare(`UPDATE categories SET emoji = ? WHERE id = ?`).run(input.emoji, id);
+    }
+    if (input.kind !== undefined) {
+      this.db.prepare(`UPDATE categories SET kind = ? WHERE id = ?`).run(input.kind, id);
     }
     return this.listCategories(userId).find((c) => c.id === id)!;
   }
@@ -384,6 +399,39 @@ export class Store {
       )
       .run(spotId);
     return this.getSpot(userId, spotId);
+  }
+
+  // ---------- settings ----------
+
+  getSettings(userId: number): UserSettings {
+    const r = this.db
+      .prepare(`SELECT search_label, search_lat, search_lon, search_radius_miles FROM user_settings WHERE user_id = ?`)
+      .get(userId) as
+      | { search_label: string | null; search_lat: number | null; search_lon: number | null; search_radius_miles: number | null }
+      | undefined;
+    return {
+      searchLocation:
+        r && r.search_lat != null && r.search_lon != null
+          ? { label: r.search_label ?? `${r.search_lat}, ${r.search_lon}`, lat: r.search_lat, lon: r.search_lon }
+          : null,
+      searchRadiusMiles: r?.search_radius_miles ?? null,
+    };
+  }
+
+  /** Fields left undefined keep their value; null resets to the server default. */
+  updateSettings(userId: number, input: Partial<UserSettings>): UserSettings {
+    const cur = this.getSettings(userId);
+    const loc = input.searchLocation === undefined ? cur.searchLocation : input.searchLocation;
+    const radius = input.searchRadiusMiles === undefined ? cur.searchRadiusMiles : input.searchRadiusMiles;
+    this.db
+      .prepare(
+        `INSERT INTO user_settings (user_id, search_label, search_lat, search_lon, search_radius_miles)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET search_label = excluded.search_label, search_lat = excluded.search_lat,
+           search_lon = excluded.search_lon, search_radius_miles = excluded.search_radius_miles`,
+      )
+      .run(userId, loc?.label ?? null, loc?.lat ?? null, loc?.lon ?? null, radius);
+    return this.getSettings(userId);
   }
 
   // ---------- randomizer ----------

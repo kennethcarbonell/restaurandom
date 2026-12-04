@@ -4,9 +4,9 @@ Save the food spots you like, then let Restaurandom pick where to eat.
 
 - **Pick for me**: a random spot from your own list, filtered by category, price, favorites, or "not somewhere we went this week". Rerolls don't repeat until every match has come up.
 - **Your spots**: name, categories, price, area, address, link, notes, favorite, and a visit log ("We're going!" / "We went here today").
-- **Categories**: built-in cuisines and types, plus your own (Date night, Cheap eats…).
+- **Categories**: built-in cuisines and types, plus your own, each in a group (Cuisine, Type or Other) with an emoji. On the Add screen each group is a dropdown.
 - **Search**: instant search over your saved spots, plus optional online restaurant search (Geoapify) on the Add screen that fills in the form for you.
-- Built for phones first (add it to your home screen), works on desktop, follows light/dark mode.
+- Built for phones first (add it to your home screen), works on desktop. Light, Dark, or match your phone (Categories → Appearance).
 - Optional password. Data is one SQLite file.
 
 ## Run it on Proxmox
@@ -55,6 +55,9 @@ Copy `.env.example` to `.env` next to `compose.yaml`. All settings are optional.
 | `PHOTON_URL` | Your own [Photon](https://github.com/komoot/photon) server, when `SEARCH_PROVIDER=photon`. |
 | `SEARCH_BIAS` | Center of online search as `lat,lon`. Default San Jose (`37.3382,-121.8863`). |
 | `SEARCH_RADIUS_MILES` | Only show places within this many miles of the center, nearest first. Default `50`; `0` = no limit. |
+| `SEARCH_BIAS_LABEL` | Name shown for the default center. Default `San Jose, CA`. |
+
+Each person can also set their own search location (city, ZIP, address, or current location over https) and radius on the **Search a spot** tab; the settings above are the defaults.
 
 The Geoapify key stays on the server; the browser only talks to Restaurandom. Searches are cached for a day to save credits. Results show "Powered by Geoapify · © OpenStreetMap contributors" as Geoapify's free plan requires.
 

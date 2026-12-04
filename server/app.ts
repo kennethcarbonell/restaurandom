@@ -41,11 +41,13 @@ const spotInput = z.object({
 
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const isSingleEmoji = (v: string) =>
-  [...graphemes.segment(v)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(v);
+  [...graphemes.segment(v)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(v);
 
 const categoryInput = z.object({
   name: z.string().trim().min(1, 'Name is required').max(40),
   emoji: optionalText(32).refine((v) => v === null || isSingleEmoji(v), 'Pick a single emoji'),
+  /** The group: cuisine, style ("Type") or custom ("Other"). */
+  kind: z.enum(['cuisine', 'style', 'custom']).optional(),
 });
 
 const pickInput = z.object({
@@ -76,8 +78,10 @@ export function createApp(deps: {
   store: Store;
   auth: Auth;
   places: PlaceSearchProvider | null;
+  /** Server-default search center (SEARCH_BIAS); users can set their own. */
   searchBias?: { lat: number; lon: number };
-  /** Limit online search to this many miles around searchBias (0/undefined = no limit). */
+  searchBiasLabel?: string;
+  /** Server-default radius in miles around the center (0/undefined = no limit). */
   searchRadiusMiles?: number;
 }) {
   const { store, auth, places } = deps;
@@ -191,22 +195,72 @@ export function createApp(deps: {
   api.post('/pick', async (c) => c.json(store.pickRandom(c.var.userId, await body(c, pickInput))));
 
   // External place search (optional)
+  // Search location: the user's own, else the server default.
+  const searchArea = (userId: number) => {
+    const settings = store.getSettings(userId);
+    const center = settings.searchLocation ?? deps.searchBias;
+    const radius = settings.searchRadiusMiles ?? deps.searchRadiusMiles ?? 0;
+    return { center, radius: center && radius > 0 ? radius : undefined };
+  };
+
+  const settingsBody = (userId: number) => ({
+    ...store.getSettings(userId),
+    defaults: {
+      searchLocation: deps.searchBias ? { label: deps.searchBiasLabel ?? 'Server default', ...deps.searchBias } : null,
+      searchRadiusMiles: deps.searchRadiusMiles ?? 0,
+    },
+  });
+
+  api.get('/settings', (c) => c.json(settingsBody(c.var.userId)));
+  api.patch('/settings', async (c) => {
+    const input = await body(
+      c,
+      z.object({
+        searchLocation: z
+          .object({
+            label: z.string().trim().min(1).max(200),
+            lat: z.number().min(-90).max(90),
+            lon: z.number().min(-180).max(180),
+          })
+          .nullable()
+          .optional(),
+        searchRadiusMiles: z.number().min(0).max(500).nullable().optional(),
+      }),
+    );
+    store.updateSettings(c.var.userId, input);
+    return c.json(settingsBody(c.var.userId));
+  });
+
+  // Look up a city, ZIP or address to use as the search location.
+  api.get('/places/geocode', async (c) => {
+    if (!places?.geocode) return c.json({ error: 'Location lookup needs online search to be set up' }, 501);
+    const text = (c.req.query('q') ?? '').trim();
+    if (text.length < 2) return c.json({ results: [] });
+    try {
+      const results = await places.geocode(text.slice(0, 200), searchArea(c.var.userId).center, AbortSignal.timeout(8000));
+      return c.json({ results });
+    } catch (err) {
+      console.error('Location lookup failed:', err);
+      return c.json({ error: 'Location lookup failed, try again in a bit' }, 502);
+    }
+  });
+
   api.get('/places/search', async (c) => {
     if (!places) return c.json({ error: 'Online search is not set up on this server' }, 501);
     const text = (c.req.query('q') ?? '').trim();
     if (text.length < 2) return c.json({ results: [], attribution: places.attribution });
+    const { center, radius } = searchArea(c.var.userId);
     try {
-      const radius = deps.searchBias && deps.searchRadiusMiles ? deps.searchRadiusMiles : undefined;
       const found = await places.search(
         {
           text: text.slice(0, 120),
-          near: deps.searchBias,
+          near: center,
           radiusMeters: radius ? milesToMeters(radius) : undefined,
           limit: 10,
         },
-        AbortSignal.timeout(8000),
+        AbortSignal.timeout(10_000),
       );
-      const results = nearestFirst(found, deps.searchBias, radius);
+      const results = nearestFirst(found, center, radius);
       return c.json({ results, attribution: places.attribution });
     } catch (err) {
       console.error('Place search failed:', err);

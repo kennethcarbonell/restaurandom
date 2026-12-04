@@ -277,6 +277,28 @@ test('geoapify: slow Places is skipped, autocomplete results still come back', a
   assert.ok(Date.now() - started < 2000);
 });
 
+test('geoapify: a stalled category search is cut off; the rest still comes back quickly', async () => {
+  const fakeFetch = ((input: URL, init?: RequestInit) => {
+    if (input.pathname === '/v2/places') {
+      return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    }
+    assert.equal(input.searchParams.get('limit'), '20');
+    return Promise.resolve(new Response(JSON.stringify({ results: [{ place_id: 'k', name: 'Kokoro Ramen', lat: 37.43, lon: -121.9 }] })));
+  }) as typeof fetch;
+  const { call } = setup({
+    places: geoapifyProvider('k', fakeFetch, { placesTimeoutMs: 50, categoryTimeoutMs: 80 }),
+    searchBias: { lat: 37.3382, lon: -121.8863 },
+    searchRadiusMiles: 50,
+  });
+  const started = Date.now();
+  const keepAlive = setInterval(() => {}, 1000);
+  const { status, body } = await call('GET', '/places/search?q=ramen');
+  clearInterval(keepAlive);
+  assert.equal(status, 200);
+  assert.equal(body.results[0].name, 'Kokoro Ramen');
+  assert.ok(Date.now() - started < 2000);
+});
+
 test('geoapify: a 400 with the area filter is retried without it', async () => {
   const urls: URL[] = [];
   const fakeFetch = (async (input: URL) => {

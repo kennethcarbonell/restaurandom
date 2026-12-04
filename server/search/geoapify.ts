@@ -80,12 +80,14 @@ export class GeoapifyError extends Error {
 export function geoapifyProvider(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
-  opts: { placesTimeoutMs?: number } = {},
+  opts: { placesTimeoutMs?: number; categoryTimeoutMs?: number } = {},
 ): PlaceSearchProvider {
   // The Places API can take 10-20 s for name searches over a wide area, while
   // autocomplete answers in 1-2 s. Places only gets this long; if it's slower,
   // the autocomplete results are used on their own.
   const placesTimeoutMs = opts.placesTimeoutMs ?? 3500;
+  // Category searches are usually quick but can stall too; never let one hold up the whole search.
+  const categoryTimeoutMs = opts.categoryTimeoutMs ?? 5000;
   const get = async (path: string, params: Record<string, string>, signal?: AbortSignal) => {
     const url = new URL(path, BASE);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
@@ -128,6 +130,7 @@ export function geoapifyProvider(
     label: 'Geoapify',
     attribution: 'Powered by Geoapify · © OpenStreetMap contributors',
     async search(q: PlaceQuery, signal?: AbortSignal): Promise<PlaceResult[]> {
+      const capped = (ms: number) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
       const limit = String(q.limit ?? 10);
       // bias=proximity ranks nearest first; filter=circle keeps results inside the radius.
       const area: Record<string, string> = {};
@@ -143,14 +146,20 @@ export function geoapifyProvider(
           ? getWithFallback(
               '/v2/places',
               { categories: 'catering', name: q.text, limit, ...area },
-              signal ? AbortSignal.any([signal, AbortSignal.timeout(placesTimeoutMs)]) : AbortSignal.timeout(placesTimeoutMs),
+              capped(placesTimeoutMs),
             )
           : Promise.resolve({ features: [] }), // Places needs a location to search around
         cats.length
-          ? getWithFallback('/v2/places', { categories: cats.join(','), limit: '20', ...area }, signal)
+          ? getWithFallback('/v2/places', { categories: cats.join(','), limit: '20', ...area }, capped(categoryTimeoutMs))
           : Promise.resolve({ features: [] }),
-        getWithFallback('/v1/geocode/autocomplete', { text: q.text, type: 'amenity', format: 'json', limit, ...area }, signal),
+        // Autocomplete is fast and 1 credit per call whatever the limit, so ask for its maximum.
+        getWithFallback('/v1/geocode/autocomplete', { text: q.text, type: 'amenity', format: 'json', limit: '20', ...area }, signal),
       ]);
+      for (const [what, r] of [['Places name search', places], ['Places category search', byCategory]] as const) {
+        if (r.status === 'rejected' && !(r.reason instanceof GeoapifyError)) {
+          console.warn(`Geoapify ${what} skipped: ${(r.reason as Error)?.name === 'TimeoutError' ? 'took too long' : String(r.reason)}`);
+        }
+      }
       if (places.status === 'rejected' && byCategory.status === 'rejected' && auto.status === 'rejected') throw auto.reason;
 
       const features = (r: PromiseSettledResult<unknown>) =>

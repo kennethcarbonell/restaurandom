@@ -35,9 +35,25 @@ const spotInput = z.object({
   lat: z.number().min(-90).max(90).nullish(),
   lon: z.number().min(-180).max(180).nullish(),
   source: optionalText(40),
-  sourceId: optionalText(200),
+  // Geoapify place ids are long hex strings (often 150-250 characters).
+  sourceId: optionalText(1000),
   categoryIds: z.array(z.number().int().positive()).max(30).optional(),
 });
+
+const FIELD_NAMES: Record<string, string> = {
+  name: 'Name', area: 'Area', address: 'Address', notes: 'Notes', url: 'Link', label: 'Location', emoji: 'Emoji',
+};
+
+/** A plain-language message for the first validation problem, e.g. "Notes is too long (max 2000 characters)". */
+function friendlyIssue(issue: z.core.$ZodIssue | undefined): string {
+  if (!issue) return 'Invalid input';
+  const field = [...issue.path].reverse().find((p) => typeof p === 'string') as string | undefined;
+  const name = (field && FIELD_NAMES[field]) ?? (field ? field.replace(/([A-Z])/g, ' $1').toLowerCase() : 'A field');
+  if (issue.code === 'too_big' && issue.origin === 'string') return `${name} is too long (max ${issue.maximum} characters)`;
+  if (issue.code === 'too_small' && issue.origin === 'string' && Number(issue.minimum) <= 1) return `${name} is required`;
+  if (issue.message && !/^(Invalid|Too|expected)/i.test(issue.message)) return issue.message;
+  return `${name}: ${issue.message}`;
+}
 
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const isSingleEmoji = (v: string) =>
@@ -89,7 +105,7 @@ export function createApp(deps: {
 
   api.onError((err, c) => {
     if (err instanceof z.ZodError) {
-      return c.json({ error: err.issues[0]?.message ?? 'Invalid input', issues: err.issues }, 400);
+      return c.json({ error: friendlyIssue(err.issues[0]), issues: err.issues }, 400);
     }
     if (err instanceof NotFoundError) return c.json({ error: err.message }, 404);
     if (err instanceof ConflictError) return c.json({ error: err.message }, 409);
@@ -218,7 +234,8 @@ export function createApp(deps: {
       z.object({
         searchLocation: z
           .object({
-            label: z.string().trim().min(1).max(200),
+            // Long addresses are shortened rather than refused.
+            label: z.string().trim().min(1).transform((v) => (v.length > 300 ? `${v.slice(0, 299)}…` : v)),
             lat: z.number().min(-90).max(90),
             lon: z.number().min(-180).max(180),
           })

@@ -306,6 +306,17 @@ test('geoapify: a stalled category search is cut off; the rest still comes back 
   assert.ok(Date.now() - started < 2000);
 });
 
+test('saving a searched spot keeps its long Geoapify place id; too-long fields get a plain message', async () => {
+  const { call } = setup();
+  const placeId = '51' + 'a'.repeat(230);
+  const ok = await call('POST', '/spots', { name: 'Kokoro Ramen', source: 'geoapify', sourceId: placeId });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.sourceId, placeId);
+  const bad = await call('POST', '/spots', { name: 'X', notes: 'n'.repeat(2001) });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, 'Notes is too long (max 2000 characters)');
+});
+
 test('search cache: empty or cut-short answers are not kept', async () => {
   let calls = 0;
   let answer: PlaceResult[] = [];

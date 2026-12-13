@@ -141,7 +141,7 @@ export class Store {
          FROM categories c
          LEFT JOIN category_prefs p ON p.category_id = c.id AND p.user_id = ?
          WHERE c.user_id IS NULL OR c.user_id = ?
-         ORDER BY CASE coalesce(p.kind, c.kind) WHEN 'cuisine' THEN 0 WHEN 'style' THEN 1 ELSE 2 END, c.name COLLATE NOCASE`,
+         ORDER BY CASE coalesce(p.kind, c.kind) WHEN 'cuisine' THEN 0 WHEN 'style' THEN 1 WHEN 'service' THEN 2 ELSE 3 END, c.name COLLATE NOCASE`,
       )
       .all(userId, userId, userId) as {
       id: number;
@@ -172,7 +172,7 @@ export class Store {
     if (clash) throw new ConflictError(`A category named "${name}" already exists`);
   }
 
-  /** kind is the group: 'cuisine', 'style' (shown as "Type") or 'custom' (shown as "Other"). */
+  /** kind is the group: 'cuisine', 'style' (shown as "Type"), 'service' (shown as "Dining") or 'custom' (shown as "Other"). */
   createCategory(userId: number, input: { name: string; emoji?: string | null; kind?: CategoryKind }): Category {
     this.assertCategoryNameFree(userId, input.name);
     const { lastInsertRowid } = this.db

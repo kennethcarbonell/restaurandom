@@ -466,7 +466,7 @@ test('your own search location and radius drive search and distances', async () 
   assert.equal(reset.body.searchRadiusMiles, null);
 });
 
-test('your categories can go in a group (Cuisine, Type, Other)', async () => {
+test('your categories can go in a group (Cuisine, Type, Dining, Other)', async () => {
   const { call } = setup();
   const peru = await call('POST', '/categories', { name: 'Peruvian', emoji: '🇵🇪', kind: 'cuisine' });
   assert.equal(peru.body.kind, 'cuisine');
@@ -497,4 +497,65 @@ test('your categories can go in a group (Cuisine, Type, Other)', async () => {
   assert.equal(back.body.kind, 'style');
   const thai = list.find((c) => c.name === 'Thai') as unknown as { id: number };
   assert.equal((await call('PATCH', `/categories/${thai.id}`, { name: 'Siam' })).status, 409, 'built-ins still can’t be renamed');
+});
+
+test('the Dining group: Sit-down, Takeout and friends, filterable like any category', async () => {
+  const { call } = setup();
+  const list = (await call('GET', '/categories')).body as { id: number; name: string; kind: string }[];
+  const dining = list.filter((c) => c.kind === 'service').map((c) => c.name);
+  for (const name of ['Sit-down', 'Takeout', 'Delivery', 'Drive-thru', 'Food truck']) assert.ok(dining.includes(name), name);
+  const kinds = list.map((c) => c.kind);
+  assert.ok(kinds.lastIndexOf('style') < kinds.indexOf('service'), 'Dining comes after Type');
+
+  const takeout = list.find((c) => c.name === 'Takeout')!;
+  const mine = await call('POST', '/categories', { name: 'Patio', kind: 'service' });
+  assert.equal(mine.body.kind, 'service');
+  await call('POST', '/spots', { name: 'Pho Ha', categoryIds: [takeout.id] });
+  await call('POST', '/spots', { name: 'Steakhouse', categoryIds: [] });
+  const filtered = (await call('GET', `/spots?categories=${takeout.id}`)).body;
+  assert.deepEqual(filtered.map((s: { name: string }) => s.name), ['Pho Ha']);
+});
+
+test('migrating an older database adds Dining without losing anything', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { MIGRATIONS } = await import('./db.ts');
+  const file = join(mkdtempSync(join(tmpdir(), 'rr-')), 'old.db');
+
+  // A database as the previous release left it (4 migrations, old built-ins).
+  const old = new DatabaseSync(file);
+  old.exec('PRAGMA foreign_keys = ON');
+  for (const m of MIGRATIONS.slice(0, 4)) old.exec(m);
+  old.exec(`PRAGMA user_version = 4;
+    INSERT INTO users (id, username, display_name) VALUES (1, 'me', 'Me');
+    INSERT INTO categories (id, user_id, name, kind, emoji) VALUES
+      (1, NULL, 'Mexican', 'cuisine', '🌮'), (2, NULL, 'Sit-down', 'style', '🍽️'),
+      (3, 1, 'takeout', 'custom', '🥡'), (4, 1, 'Date night', 'custom', NULL);
+    INSERT INTO category_prefs (user_id, category_id, emoji) VALUES (1, 2, '🪑');
+    INSERT INTO spots (id, user_id, name) VALUES (1, 1, 'Taqueria'), (2, 1, 'Bistro');
+    INSERT INTO spot_categories VALUES (1, 1), (1, 3), (2, 2), (2, 4);
+    INSERT INTO visits (spot_id) VALUES (1);`);
+  old.close();
+
+  const store = new Store(openDb(file));
+  const cats = store.listCategories(1);
+  const by = (name: string) => cats.find((c) => c.name.toLowerCase() === name.toLowerCase())!;
+  assert.equal(by('Sit-down').kind, 'service');
+  assert.equal(by('Sit-down').emoji, '🪑', 'emoji choice kept');
+  assert.equal(by('Takeout').builtIn, true, 'own "takeout" merged into the built-in');
+  assert.equal(by('Takeout').kind, 'custom', 'and stays in the group it was in');
+  assert.equal(by('Takeout').emoji, '🥡');
+  assert.equal(cats.filter((c) => c.name.toLowerCase() === 'takeout').length, 1);
+  assert.ok(by('Date night'));
+
+  const spots = store.listSpots(1);
+  const taq = spots.find((s) => s.name === 'Taqueria')!;
+  assert.deepEqual([...taq.categoryIds].sort(), [by('Mexican').id, by('Takeout').id].sort());
+  const bistro = spots.find((s) => s.name === 'Bistro')!;
+  assert.deepEqual([...bistro.categoryIds].sort(), [2, 4]);
+  assert.equal((store.db.prepare('SELECT count(*) AS n FROM visits').get() as { n: number }).n, 1);
+  assert.equal((store.db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys, 1);
+  assert.deepEqual(store.db.prepare('PRAGMA foreign_key_check').all(), []);
 });

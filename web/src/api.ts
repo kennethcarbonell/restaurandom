@@ -1,4 +1,4 @@
-export type CategoryKind = 'cuisine' | 'style' | 'custom';
+export type CategoryKind = 'cuisine' | 'style' | 'service' | 'custom';
 
 export type Category = {
   id: number;

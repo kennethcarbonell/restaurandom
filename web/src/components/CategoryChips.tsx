@@ -7,6 +7,7 @@ import { EmojiButton } from './EmojiPicker.tsx';
 export const GROUPS: { kind: CategoryKind; label: string; example: string }[] = [
   { kind: 'cuisine', label: 'Cuisine', example: 'e.g. Peruvian, Ethiopian' },
   { kind: 'style', label: 'Type', example: 'e.g. Ramen, Dim sum' },
+  { kind: 'service', label: 'Dining', example: 'e.g. Patio, Late night' },
   { kind: 'custom', label: 'Other', example: 'e.g. Date night, Cheap eats' },
 ];
 
@@ -22,7 +23,7 @@ export function CategoryLabel({ c }: { c: Category }) {
 }
 
 /**
- * Multi-select categories, grouped by Cuisine / Type / Other.
+ * Multi-select categories, grouped by Cuisine / Type / Dining / Other.
  *
  * - compact: every group's chips in one flowing list (used for filters).
  * - otherwise: chosen categories on top, then a tab per group that stays

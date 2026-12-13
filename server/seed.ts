@@ -1,4 +1,4 @@
-export type CategoryKind = 'cuisine' | 'style' | 'custom';
+export type CategoryKind = 'cuisine' | 'style' | 'service' | 'custom';
 
 /** Categories every user starts with. Users add their own on top. */
 export const BUILT_IN_CATEGORIES: { name: string; kind: CategoryKind; emoji: string }[] = [
@@ -17,7 +17,6 @@ export const BUILT_IN_CATEGORIES: { name: string; kind: CategoryKind; emoji: str
   { name: 'Hawaiian', kind: 'cuisine', emoji: '🌺' },
   // Styles / food types
   { name: 'Fast food', kind: 'style', emoji: '🍟' },
-  { name: 'Sit-down', kind: 'style', emoji: '🍽️' },
   { name: 'Noodles', kind: 'style', emoji: '🍜' },
   { name: 'Pizza', kind: 'style', emoji: '🍕' },
   { name: 'BBQ', kind: 'style', emoji: '🍖' },
@@ -27,4 +26,12 @@ export const BUILT_IN_CATEGORIES: { name: string; kind: CategoryKind; emoji: str
   { name: 'Boba & drinks', kind: 'style', emoji: '🧋' },
   { name: 'Coffee', kind: 'style', emoji: '☕' },
   { name: 'Vegetarian', kind: 'style', emoji: '🥗' },
+  // How you eat there (shown as "Dining")
+  { name: 'Sit-down', kind: 'service', emoji: '🍽️' },
+  { name: 'Takeout', kind: 'service', emoji: '🛍️' },
+  { name: 'Delivery', kind: 'service', emoji: '🛵' },
+  { name: 'Drive-thru', kind: 'service', emoji: '🚗' },
+  { name: 'Counter service', kind: 'service', emoji: '🧾' },
+  { name: 'Buffet', kind: 'service', emoji: '🍱' },
+  { name: 'Food truck', kind: 'service', emoji: '🚚' },
 ];

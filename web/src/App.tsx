@@ -6,6 +6,7 @@ import { useRoute } from './router.ts';
 import { ToastProvider } from './toast.tsx';
 import { AddView } from './views/AddView.tsx';
 import { CategoriesView } from './views/CategoriesView.tsx';
+import { AccountView, InviteView } from './views/AccountView.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { PickView } from './views/PickView.tsx';
 import { SpotDetail } from './views/SpotDetail.tsx';
@@ -41,18 +42,25 @@ export function App() {
       </main>
     );
   if (!session) return null;
-  if (!session.signedIn) return <LoginView onSignedIn={load} />;
+  if (!session.signedIn) return <SignedOut session={session} onSignedIn={load} />;
 
   return (
     <ToastProvider>
-      <DataProvider session={session}>
-        <Shell />
+      {/* Keyed by user, so switching accounts starts from a clean slate. */}
+      <DataProvider key={session.user?.id ?? 0} session={session}>
+        <Shell onSessionChange={load} />
       </DataProvider>
     </ToastProvider>
   );
 }
 
-function Shell() {
+function SignedOut({ session, onSignedIn }: { session: Session; onSignedIn: () => void }) {
+  const route = useRoute();
+  if (route.name === 'invite') return <InviteView token={route.token} onJoined={onSignedIn} />;
+  return <LoginView accounts={session.accounts} onSignedIn={onSignedIn} />;
+}
+
+function Shell({ onSessionChange }: { onSessionChange: () => void }) {
   const route = useRoute();
   const { error, refresh } = useData();
   return (
@@ -72,8 +80,24 @@ function Shell() {
         {route.name === 'edit' && <SpotForm key={`edit-${route.id}`} spotId={route.id} />}
         {route.name === 'add' && <AddView mode={route.mode} />}
         {route.name === 'categories' && <CategoriesView />}
+        {route.name === 'account' && <AccountView onSessionChange={onSessionChange} />}
+        {route.name === 'invite' && <InviteSignedIn />}
       </main>
       <TabBar route={route} />
     </div>
+  );
+}
+
+/** An invite link opened while already signed in. */
+function InviteSignedIn() {
+  return (
+    <section className="view">
+      <div className="empty">
+        <p>This is an invite link for someone new. Sign out first if you want to make a second account with it.</p>
+        <a className="btn" href="#/account">
+          Go to Account
+        </a>
+      </div>
+    </section>
   );
 }

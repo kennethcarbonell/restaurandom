@@ -584,3 +584,75 @@ test('category filters: any within a group, all across groups; deleted ids are i
   const pick = await call('POST', '/pick', { categoryIds: [gone] });
   assert.ok(pick.body.spot, 'a stale saved filter still picks');
 });
+
+test('accounts: set up, invite someone, separate lists, password change signs out other devices', async () => {
+  const { call } = setup({ password: 'tacos' });
+  const legacy = (await call('POST', '/login', { password: 'tacos' })).headers.get('set-cookie')!.split(';')[0];
+  const asLegacy = { cookie: legacy };
+  await call('POST', '/spots', { name: 'Old Favorite' }, asLegacy);
+  assert.equal((await call('GET', '/session', undefined, asLegacy)).body.accounts, false);
+  assert.equal((await call('POST', '/invites', undefined, asLegacy)).status, 409, 'no invites before setup');
+
+  // Setup: the existing data stays with the first account; old sessions end.
+  assert.equal((await call('POST', '/account/setup', { username: 'Ken', displayName: 'Ken', password: 'short' }, asLegacy)).status, 400);
+  const setupRes = await call('POST', '/account/setup', { username: 'Ken', displayName: 'Ken', password: 'burrito-night' }, asLegacy);
+  assert.equal(setupRes.status, 200);
+  assert.equal(setupRes.body.username, 'ken');
+  assert.equal(setupRes.body.isAdmin, true);
+  const ken = { cookie: setupRes.headers.get('set-cookie')!.split(';')[0] };
+  assert.equal((await call('GET', '/spots', undefined, asLegacy)).status, 401, 'shared-password session ended');
+  assert.equal((await call('POST', '/login', { password: 'tacos' })).status, 400, 'shared password no longer works');
+  assert.equal((await call('POST', '/login', { username: 'ken', password: 'nope-nope' })).status, 401);
+  assert.equal((await call('POST', '/login', { username: 'KEN', password: 'burrito-night' })).status, 200);
+  assert.deepEqual((await call('GET', '/spots', undefined, ken)).body.map((s: { name: string }) => s.name), ['Old Favorite']);
+  assert.equal((await call('POST', '/account/setup', { username: 'x1', displayName: 'X', password: 'whatever123' }, ken)).status, 409);
+
+  // Invite: one use only.
+  const inv = await call('POST', '/invites', undefined, ken);
+  assert.equal(inv.status, 201);
+  const token = inv.body.token as string;
+  assert.equal((await call('GET', `/invites/${token}`)).body.invitedBy, 'Ken');
+  assert.equal((await call('GET', '/invites', undefined, ken)).body.length, 1);
+  assert.equal((await call('POST', `/invites/${token}/accept`, { username: 'ken', displayName: 'Imposter', password: 'longenough' })).status, 409);
+  const joined = await call('POST', `/invites/${token}/accept`, { username: 'sam', displayName: 'Sam', password: 'pho-for-days' });
+  assert.equal(joined.status, 201);
+  assert.equal(joined.body.isAdmin, false);
+  const sam = { cookie: joined.headers.get('set-cookie')!.split(';')[0] };
+  assert.equal((await call('GET', `/invites/${token}`)).status, 404, 'used up');
+  assert.equal((await call('POST', `/invites/${token}/accept`, { username: 'pat', displayName: 'Pat', password: 'longenough' })).status, 404);
+
+  // Each person has their own list; admin-only routes are admin-only.
+  assert.deepEqual((await call('GET', '/spots', undefined, sam)).body, []);
+  await call('POST', '/spots', { name: 'Sam’s Pho' }, sam);
+  assert.equal((await call('GET', '/spots', undefined, ken)).body.length, 1);
+  assert.equal((await call('GET', '/users', undefined, sam)).status, 403);
+  assert.equal((await call('POST', '/invites', undefined, sam)).status, 403);
+  assert.equal((await call('GET', '/users', undefined, ken)).body.length, 2);
+
+  // Password change: wrong current password refused; other devices signed out, this one stays.
+  const samPhone = { cookie: (await call('POST', '/login', { username: 'sam', password: 'pho-for-days' })).headers.get('set-cookie')!.split(';')[0] };
+  assert.equal((await call('PATCH', '/account', { currentPassword: 'wrong', newPassword: 'new-password' }, sam)).status, 409);
+  const changed = await call('PATCH', '/account', { currentPassword: 'pho-for-days', newPassword: 'new-password' }, sam);
+  assert.equal(changed.status, 200);
+  const samNow = { cookie: changed.headers.get('set-cookie')!.split(';')[0] };
+  assert.equal((await call('GET', '/spots', undefined, samPhone)).status, 401);
+  assert.equal((await call('GET', '/spots', undefined, samNow)).status, 200);
+
+  // Removing someone removes their data too, and revoked invites stop working.
+  const samId = joined.body.id;
+  assert.equal((await call('DELETE', `/users/${setupRes.body.id}`, undefined, ken)).status, 409, 'not yourself');
+  assert.equal((await call('DELETE', `/users/${samId}`, undefined, ken)).status, 204);
+  assert.equal((await call('GET', '/spots', undefined, samNow)).status, 401);
+  const inv2 = await call('POST', '/invites', undefined, ken);
+  await call('DELETE', `/invites/${inv2.body.invite.id}`, undefined, ken);
+  assert.equal((await call('GET', `/invites/${inv2.body.token}`)).status, 404);
+});
+
+test('accounts with no APP_PASSWORD: open until set up', async () => {
+  const { call } = setup();
+  assert.equal((await call('GET', '/session')).body.signedIn, true);
+  assert.equal((await call('GET', '/session')).body.user.isAdmin, true);
+  await call('POST', '/account/setup', { username: 'ken', displayName: 'Ken', password: 'burrito-night' });
+  assert.equal((await call('GET', '/session')).body.signedIn, false);
+  assert.equal((await call('GET', '/spots')).status, 401);
+});

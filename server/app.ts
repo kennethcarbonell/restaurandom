@@ -1,7 +1,8 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
+import { Accounts } from './accounts.ts';
 import type { Auth } from './auth.ts';
 import { ConflictError, NotFoundError, type Store } from './store.ts';
 import type { PlaceSearchProvider } from './search/index.ts';
@@ -10,6 +11,18 @@ import { milesToMeters, nearestFirst } from './search/area.ts';
 type Env = { Variables: { userId: number } };
 
 const DEFAULT_USER_ID = 1;
+
+const passwordInput = z.string().min(8, 'Password needs at least 8 characters').max(200);
+const displayNameInput = z.string().trim().min(1, 'Name is required').max(40);
+const newAccountInput = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9._-]{2,32}$/, 'Username: 2 to 32 letters, numbers, dots, dashes or underscores'),
+  displayName: displayNameInput,
+  password: passwordInput,
+});
 
 const optionalText = (max: number) =>
   z
@@ -92,6 +105,7 @@ const intList = (raw: string | undefined) =>
 
 export function createApp(deps: {
   store: Store;
+  accounts?: Accounts;
   auth: Auth;
   places: PlaceSearchProvider | null;
   /** Server-default search center (SEARCH_BIAS); users can set their own. */
@@ -101,6 +115,7 @@ export function createApp(deps: {
   searchRadiusMiles?: number;
 }) {
   const { store, auth, places } = deps;
+  const accounts = deps.accounts ?? new Accounts(store.db);
   const api = new Hono<Env>();
 
   api.onError((err, c) => {
@@ -128,29 +143,62 @@ export function createApp(deps: {
 
   api.get('/health', (c) => c.json({ ok: true }));
 
-  api.get('/session', (c) => {
-    const userId = auth.enabled ? auth.verify(getCookie(c, auth.cookieName)) : DEFAULT_USER_ID;
-    return c.json({
-      authRequired: auth.enabled,
-      signedIn: userId !== null,
-      placesSearch: places ? { provider: places.id, label: places.label, attribution: places.attribution } : null,
-    });
-  });
-
-  api.post('/login', async (c) => {
-    if (!auth.enabled) return c.json({ ok: true });
-    const { password } = await body(c, z.object({ password: z.string().max(500) }));
-    if (!auth.checkPassword(password)) {
-      await new Promise((r) => setTimeout(r, 400)); // slow down guessing
-      return c.json({ error: 'Wrong password' }, 401);
+  /**
+   * Who is signed in. Before accounts are set up the app works as before:
+   * open, or behind APP_PASSWORD, as user 1. After setup everyone signs in
+   * with their own username and password.
+   */
+  const currentUserId = (c: Context): number | null => {
+    const token = auth.verify(getCookie(c, auth.cookieName));
+    if (accounts.enabled()) {
+      if (!token) return null;
+      return accounts.sessionVersion(token.userId) === token.version ? token.userId : null;
     }
-    setCookie(c, auth.cookieName, auth.issue(DEFAULT_USER_ID), {
+    if (!auth.enabled) return DEFAULT_USER_ID;
+    return token ? DEFAULT_USER_ID : null;
+  };
+
+  const signIn = (c: Context, userId: number, version: number) =>
+    setCookie(c, auth.cookieName, auth.issue(userId, version), {
       httpOnly: true,
       sameSite: 'Lax',
       path: '/',
       maxAge: auth.maxAgeSeconds,
       secure: new URL(c.req.url).protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https',
     });
+
+  const slowDown = () => new Promise((r) => setTimeout(r, 400)); // slows down password guessing
+
+  api.get('/session', (c) => {
+    const userId = currentUserId(c);
+    const accountsOn = accounts.enabled();
+    return c.json({
+      authRequired: accountsOn || auth.enabled,
+      accounts: accountsOn,
+      signedIn: userId !== null,
+      user: userId !== null ? accounts.get(userId) : null,
+      placesSearch: places ? { provider: places.id, label: places.label, attribution: places.attribution } : null,
+    });
+  });
+
+  api.post('/login', async (c) => {
+    if (accounts.enabled()) {
+      const { username, password } = await body(c, z.object({ username: z.string().max(100), password: z.string().max(500) }));
+      const found = await accounts.login(username, password);
+      if (!found) {
+        await slowDown();
+        return c.json({ error: 'Wrong username or password' }, 401);
+      }
+      signIn(c, found.user.id, found.version);
+      return c.json({ ok: true });
+    }
+    if (!auth.enabled) return c.json({ ok: true });
+    const { password } = await body(c, z.object({ password: z.string().max(500) }));
+    if (!auth.checkPassword(password)) {
+      await slowDown();
+      return c.json({ error: 'Wrong password' }, 401);
+    }
+    signIn(c, DEFAULT_USER_ID, 0);
     return c.json({ ok: true });
   });
 
@@ -159,13 +207,73 @@ export function createApp(deps: {
     return c.json({ ok: true });
   });
 
+  // Invite links work signed out.
+  api.get('/invites/:token', (c) => {
+    const found = accounts.checkInvite(c.req.param('token'));
+    return found ? c.json(found) : c.json({ error: 'This invite link was already used or has expired. Ask for a new one.' }, 404);
+  });
+  api.post('/invites/:token/accept', async (c) => {
+    const input = await body(c, newAccountInput);
+    const { user, version } = await accounts.acceptInvite(c.req.param('token'), input);
+    signIn(c, user.id, version);
+    return c.json(user, 201);
+  });
+
   // ---------- signed in ----------
 
   api.use('*', async (c, next) => {
-    const userId = auth.enabled ? auth.verify(getCookie(c, auth.cookieName)) : DEFAULT_USER_ID;
+    const userId = currentUserId(c);
     if (userId === null) return c.json({ error: 'Sign in required' }, 401);
     c.set('userId', userId);
     await next();
+  });
+
+  // Account
+  api.post('/account/setup', async (c) => {
+    const { user, version } = await accounts.setup(await body(c, newAccountInput));
+    signIn(c, user.id, version);
+    return c.json(user);
+  });
+  api.patch('/account', async (c) => {
+    const input = await body(
+      c,
+      z.object({
+        displayName: displayNameInput.optional(),
+        currentPassword: z.string().max(500).optional(),
+        newPassword: passwordInput.optional(),
+      }),
+    );
+    const { user, version } = await accounts.update(c.var.userId, input);
+    if (input.newPassword) signIn(c, user.id, version); // this device stays signed in
+    return c.json(user);
+  });
+
+  // People (admin only)
+  const admin = (c: Context<Env>) => {
+    if (!accounts.get(c.var.userId).isAdmin) throw new HTTPException(403, { message: 'Only the admin can do that' });
+  };
+  api.get('/users', (c) => {
+    admin(c);
+    return c.json(accounts.list());
+  });
+  api.delete('/users/:id', (c) => {
+    admin(c);
+    accounts.remove(idParam(c.req.param('id')), c.var.userId);
+    return c.body(null, 204);
+  });
+  api.get('/invites', (c) => {
+    admin(c);
+    return c.json(accounts.invites());
+  });
+  api.post('/invites', (c) => {
+    admin(c);
+    if (!accounts.enabled()) throw new ConflictError('Set up your own account first');
+    return c.json(accounts.createInvite(c.var.userId), 201);
+  });
+  api.delete('/invites/:id', (c) => {
+    admin(c);
+    accounts.revokeInvite(idParam(c.req.param('id')));
+    return c.body(null, 204);
   });
 
   // Categories

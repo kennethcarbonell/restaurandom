@@ -6,9 +6,9 @@ const COOKIE = 'rr_session';
 const MAX_AGE_DAYS = 90;
 
 /**
- * Optional shared-password gate. When APP_PASSWORD is empty, everyone is
- * treated as the default user. Sessions are signed cookies, so nothing extra
- * needs storing; the signing secret is kept in the data folder.
+ * Signed session cookies, plus the optional shared APP_PASSWORD gate used
+ * until accounts are set up. Nothing per-session is stored; the signing
+ * secret is kept in the data folder.
  */
 export class Auth {
   readonly enabled: boolean;
@@ -29,23 +29,27 @@ export class Auth {
     return timingSafeEqual(a, b);
   }
 
-  issue(userId: number): string {
+  /** A signed session token. `version` lets a password change sign out other devices. */
+  issue(userId: number, version = 0): string {
     const expires = Math.floor(Date.now() / 1000) + this.maxAgeSeconds;
-    const payload = `${userId}.${expires}`;
+    const payload = `${userId}.${version}.${expires}`;
     return `${payload}.${this.sign(payload)}`;
   }
 
-  /** Returns the user id for a valid, unexpired token, else null. */
-  verify(token: string | undefined): number | null {
+  /** The user id and session version of a valid, unexpired token, else null. */
+  verify(token: string | undefined): { userId: number; version: number } | null {
     if (!token) return null;
     const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const [userId, expires, sig] = parts;
-    const expected = Buffer.from(this.sign(`${userId}.${expires}`));
+    // Tokens from before accounts had no version: user.expires.sig
+    if (parts.length === 3) parts.splice(1, 0, '0');
+    if (parts.length !== 4) return null;
+    const [userId, version, expires, sig] = parts;
+    const payload = token.split('.').length === 3 ? `${userId}.${expires}` : `${userId}.${version}.${expires}`;
+    const expected = Buffer.from(this.sign(payload));
     const given = Buffer.from(sig);
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
     if (Number(expires) < Date.now() / 1000) return null;
-    return Number(userId) || null;
+    return Number(userId) ? { userId: Number(userId), version: Number(version) || 0 } : null;
   }
 
   private sign(payload: string) {

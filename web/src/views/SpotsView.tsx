@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { CategoryChips } from '../components/CategoryChips.tsx';
 import { SpotRow } from '../components/SpotCard.tsx';
-import { useData, useStoredState } from '../data.tsx';
+import { matchesCategories, useData, usePruneDeletedCategories, useStoredState } from '../data.tsx';
 import { href } from '../router.ts';
 import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
@@ -21,13 +21,14 @@ export function SpotsView() {
     categoryIds: [] as number[],
     showCats: false,
   });
+  usePruneDeletedCategories(state.categoryIds, (categoryIds) => setState((st) => ({ ...st, categoryIds })));
   const [search, setSearch] = useState('');
   const q = useDeferredValue(search.trim().toLowerCase());
 
   const filtered = useMemo(() => {
     const terms = q.split(/\s+/).filter(Boolean);
     let list = spots.filter((s) => {
-      if (state.categoryIds.length && !state.categoryIds.some((id) => s.categoryIds.includes(id))) return false;
+      if (state.categoryIds.length && !matchesCategories(s.categoryIds, state.categoryIds, categoryById)) return false;
       if (!terms.length) return true;
       const hay = [
         s.name,

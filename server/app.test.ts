@@ -559,3 +559,28 @@ test('migrating an older database adds Dining without losing anything', async ()
   assert.equal((store.db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys, 1);
   assert.deepEqual(store.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
+
+test('category filters: any within a group, all across groups; deleted ids are ignored', async () => {
+  const { call } = setup();
+  const list = (await call('GET', '/categories')).body as { id: number; name: string }[];
+  const id = (name: string) => list.find((c) => c.name === name)!.id;
+  await call('POST', '/spots', { name: 'Taqueria', categoryIds: [id('Mexican'), id('Takeout')] });
+  await call('POST', '/spots', { name: 'Cantina', categoryIds: [id('Mexican'), id('Sit-down')] });
+  await call('POST', '/spots', { name: 'Thai Express', categoryIds: [id('Thai'), id('Takeout')] });
+  await call('POST', '/spots', { name: 'Burger Barn', categoryIds: [id('Takeout')] });
+  const names = async (ids: number[], match = 'any') =>
+    ((await call('GET', `/spots?categories=${ids.join(',')}&match=${match}`)).body as { name: string }[])
+      .map((s) => s.name)
+      .sort();
+
+  assert.deepEqual(await names([id('Mexican'), id('Thai')]), ['Cantina', 'Taqueria', 'Thai Express']);
+  assert.deepEqual(await names([id('Mexican'), id('Thai'), id('Takeout')]), ['Taqueria', 'Thai Express']);
+  assert.deepEqual(await names([id('Mexican'), id('Takeout')], 'all'), ['Taqueria']);
+
+  const gone = (await call('POST', '/categories', { name: 'Brunch', kind: 'custom' })).body.id;
+  await call('DELETE', `/categories/${gone}`);
+  assert.deepEqual(await names([gone]), ['Burger Barn', 'Cantina', 'Taqueria', 'Thai Express'], 'only a deleted id = no filter');
+  assert.deepEqual(await names([gone, id('Thai')]), ['Thai Express']);
+  const pick = await call('POST', '/pick', { categoryIds: [gone] });
+  assert.ok(pick.body.spot, 'a stale saved filter still picks');
+});

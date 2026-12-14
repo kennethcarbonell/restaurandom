@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { href } from '../router.ts';
 import { getTheme, setTheme, type Theme } from '../theme.ts';
 
 const OPTIONS: { value: Theme; label: string; icon: string }[] = [
@@ -7,7 +8,7 @@ const OPTIONS: { value: Theme; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: '🌙' },
 ];
 
-/** Small light/dark button for the top-right corner of each screen. */
+/** Small light/dark menu for the top-right corner of each screen, with a link to Account. */
 export function ThemeToggle() {
   const [theme, set] = useState<Theme>(getTheme);
   const [open, setOpen] = useState(false);
@@ -60,6 +61,10 @@ export function ThemeToggle() {
               {theme === o.value && <span className="check" aria-hidden>✓</span>}
             </button>
           ))}
+          <hr />
+          <a role="menuitem" href={href.account} onClick={() => setOpen(false)}>
+            <span aria-hidden>👤</span> Account &amp; people
+          </a>
         </div>
       )}
     </div>

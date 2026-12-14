@@ -248,6 +248,16 @@ export class Store {
     if (found.n !== new Set(ids).size) throw new NotFoundError('Unknown category');
   }
 
+  private visibleCategoryKinds(userId: number, ids: number[]): { id: number; kind: string }[] {
+    return this.db
+      .prepare(
+        `SELECT c.id, coalesce(p.kind, c.kind) AS kind FROM categories c
+           LEFT JOIN category_prefs p ON p.category_id = c.id AND p.user_id = ?
+           WHERE c.id IN (SELECT value FROM json_each(?)) AND (c.user_id IS NULL OR c.user_id = ?)`,
+      )
+      .all(userId, JSON.stringify([...new Set(ids)]), userId) as { id: number; kind: string }[];
+  }
+
   // ---------- spots ----------
 
   listSpots(userId: number, f: SpotFilter = {}): Spot[] {
@@ -264,15 +274,25 @@ export class Store {
       )`);
       params.q = `%${f.q.trim().replace(/[\\%_]/g, (m) => '\\' + m)}%`;
     }
-    if (f.categoryIds?.length) {
-      params.cats = JSON.stringify([...new Set(f.categoryIds)]);
+    // Ids of deleted (or someone else's) categories are ignored, so a stale
+    // saved filter never empties the list.
+    const cats = f.categoryIds?.length ? this.visibleCategoryKinds(userId, f.categoryIds) : [];
+    if (cats.length) {
       if (f.categoryMatch === 'all') {
-        params.catCount = new Set(f.categoryIds).size;
+        params.cats = JSON.stringify(cats.map((c) => c.id));
+        params.catCount = cats.length;
         where.push(`(SELECT count(*) FROM spot_categories sc WHERE sc.spot_id = s.id
                      AND sc.category_id IN (SELECT value FROM json_each(@cats))) = @catCount`);
       } else {
-        where.push(`EXISTS (SELECT 1 FROM spot_categories sc WHERE sc.spot_id = s.id
-                     AND sc.category_id IN (SELECT value FROM json_each(@cats)))`);
+        // "Any": any of the chosen categories within a group (Cuisine, Type,
+        // Dining, Other), and every group that has a choice must match.
+        // Mexican + Thai + Takeout = (Mexican or Thai) and Takeout.
+        const kinds = [...new Set(cats.map((c) => c.kind))];
+        kinds.forEach((kind, i) => {
+          params[`cats${i}`] = JSON.stringify(cats.filter((c) => c.kind === kind).map((c) => c.id));
+          where.push(`EXISTS (SELECT 1 FROM spot_categories sc WHERE sc.spot_id = s.id
+                       AND sc.category_id IN (SELECT value FROM json_each(@cats${i})))`);
+        });
       }
     }
     if (f.prices?.length) {

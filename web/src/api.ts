@@ -54,9 +54,16 @@ export type Settings = {
   defaults: { searchLocation: SearchLocation | null; searchRadiusMiles: number };
 };
 
+export type User = { id: number; username: string; displayName: string; isAdmin: boolean; createdAt: string };
+export type Invite = { id: number; createdAt: string; expiresAt: string; createdBy: string };
+export type NewAccount = { username: string; displayName: string; password: string };
+
 export type Session = {
   authRequired: boolean;
+  /** True once accounts are set up: everyone signs in with a username. */
+  accounts: boolean;
   signedIn: boolean;
+  user: User | null;
   placesSearch: { provider: string; label: string; attribution: string } | null;
 };
 
@@ -98,7 +105,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiError(0, "Can't reach the server. Check your connection.");
   }
-  if (res.status === 401 && path !== '/login') onUnauthorized();
+  if (res.status === 401 && path !== '/login' && path !== '/account') onUnauthorized();
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`);
@@ -112,8 +119,20 @@ const qs = (params: Record<string, string | undefined>) => {
 
 export const api = {
   session: () => request<Session>('GET', '/session'),
-  login: (password: string) => request<{ ok: true }>('POST', '/login', { password }),
+  login: (password: string, username?: string) => request<{ ok: true }>('POST', '/login', { username, password }),
   logout: () => request<{ ok: true }>('POST', '/logout'),
+
+  setupAccount: (input: NewAccount) => request<User>('POST', '/account/setup', input),
+  updateAccount: (input: { displayName?: string; currentPassword?: string; newPassword?: string }) =>
+    request<User>('PATCH', '/account', input),
+  users: () => request<User[]>('GET', '/users'),
+  removeUser: (id: number) => request<void>('DELETE', `/users/${id}`),
+  invites: () => request<Invite[]>('GET', '/invites'),
+  createInvite: () => request<{ token: string; invite: Invite }>('POST', '/invites'),
+  revokeInvite: (id: number) => request<void>('DELETE', `/invites/${id}`),
+  checkInvite: (token: string) => request<{ invitedBy: string }>('GET', `/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, input: NewAccount) =>
+    request<User>('POST', `/invites/${encodeURIComponent(token)}/accept`, input),
 
   categories: () => request<Category[]>('GET', '/categories'),
   createCategory: (input: { name: string; emoji?: string | null; kind?: CategoryKind }) => request<Category>('POST', '/categories', input),

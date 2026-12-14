@@ -148,6 +148,27 @@ export const MIGRATIONS: string[] = [
   DELETE FROM categories WHERE id IN (SELECT old_id FROM dup);
   DROP TABLE dup;
   `,
+  `
+  -- Real accounts. Until someone sets a password, the app keeps working as
+  -- before (open, or APP_PASSWORD) as user 1, who becomes the admin.
+  ALTER TABLE users ADD COLUMN password_hash TEXT;
+  ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
+  -- Bumped on password change, which signs out every other device.
+  ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
+  UPDATE users SET is_admin = 1 WHERE id = 1;
+  CREATE UNIQUE INDEX users_username ON users (lower(username));
+
+  -- One-time invite links. Only a hash of the token is stored.
+  CREATE TABLE invites (
+    id          INTEGER PRIMARY KEY,
+    token_hash  TEXT NOT NULL UNIQUE,
+    created_by  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    expires_at  TEXT NOT NULL,
+    used_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    used_at     TEXT
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {
@@ -181,10 +202,9 @@ function migrate(db: DB) {
 }
 
 function seed(db: DB) {
-  // Single default user for now. Every row is already scoped by user_id,
-  // so real accounts can be added later without reshaping the data.
+  // User 1 owns everything made before accounts were set up, and is the admin.
   db.prepare(
-    `INSERT OR IGNORE INTO users (id, username, display_name) VALUES (1, 'me', 'Me')`,
+    `INSERT OR IGNORE INTO users (id, username, display_name, is_admin) VALUES (1, 'me', 'Me', 1)`,
   ).run();
 
   const insert = db.prepare(

@@ -3,7 +3,7 @@ import { api, type PickRequest, type Spot } from '../api.ts';
 import { CategoryChips } from '../components/CategoryChips.tsx';
 import { PriceChips } from '../components/PriceChips.tsx';
 import { CategoryTags, SpotMeta } from '../components/SpotCard.tsx';
-import { useData, useStoredState } from '../data.tsx';
+import { useData, usePruneDeletedCategories, useStoredState } from '../data.tsx';
 import { mapsUrl, relativeDays } from '../format.ts';
 import { href } from '../router.ts';
 import { useToast } from '../toast.tsx';
@@ -33,7 +33,7 @@ const SHUFFLE_MS = 900;
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function PickView() {
-  const { spots, categories, upsertSpot, loaded } = useData();
+  const { spots, categories, categoryById, upsertSpot, loaded } = useData();
   const toast = useToast();
   const [filters, setFilters] = useStoredState<Filters>('rr.pickFilters', DEFAULT_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
@@ -42,6 +42,8 @@ export function PickView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seen = useRef<number[]>([]);
+  const spansGroups = new Set(filters.categoryIds.map((id) => categoryById.get(id)?.kind)).size > 1;
+  usePruneDeletedCategories(filters.categoryIds, (categoryIds) => setFilters((f) => ({ ...f, categoryIds })));
 
   const activeFilterCount =
     (filters.categoryIds.length ? 1 : 0) +
@@ -183,6 +185,9 @@ export function PickView() {
                 selected={filters.categoryIds}
                 onChange={(categoryIds) => setFilters({ ...filters, categoryIds })}
               />
+              {filters.categoryMatch === 'any' && spansGroups && (
+                <p className="muted small">Any one in each tab, e.g. Mexican or Thai, and Takeout.</p>
+              )}
             </div>
           )}
           <div className="filter-block">

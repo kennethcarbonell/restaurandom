@@ -104,3 +104,30 @@ export function useStoredState<T>(key: string, initial: T) {
   }, [key, value]);
   return [value, setValue] as const;
 }
+
+/**
+ * Drops ids of categories that no longer exist (deleted since the filter was
+ * saved), so a stale filter never silently hides everything.
+ */
+export function usePruneDeletedCategories(ids: number[], onChange: (ids: number[]) => void) {
+  const { categoryById, loaded, error } = useData();
+  useEffect(() => {
+    if (!loaded || error || !ids.length) return;
+    const known = ids.filter((id) => categoryById.has(id));
+    if (known.length !== ids.length) onChange(known);
+  }, [ids, categoryById, loaded, error, onChange]);
+}
+
+/**
+ * The "any" category filter: any chosen category within a group (Cuisine,
+ * Type, Dining, Other), and every group with a choice must match. Same rule
+ * as the server's pick.
+ */
+export function matchesCategories(spotIds: number[], chosen: number[], categoryById: Map<number, Category>) {
+  const byKind = new Map<string, number[]>();
+  for (const id of chosen) {
+    const kind = categoryById.get(id)?.kind;
+    if (kind) byKind.set(kind, [...(byKind.get(kind) ?? []), id]);
+  }
+  return [...byKind.values()].every((ids) => ids.some((id) => spotIds.includes(id)));
+}

@@ -23,18 +23,15 @@ export function CategoryLabel({ c }: { c: Category }) {
 }
 
 /**
- * Multi-select categories, grouped by Cuisine / Type / Dining / Other.
- *
- * - compact: every group's chips in one flowing list (used for filters).
- * - otherwise: chosen categories on top, then a tab per group that stays
- *   in view while you pick; with `allowCreate`, each group can add a new one.
+ * Multi-select categories, grouped by Cuisine / Type / Dining / Other:
+ * chosen categories on top, then a tab per group that stays in view while
+ * you pick; with `allowCreate`, each group can add a new one.
  */
 export function CategoryChips(props: {
   selected: number[];
   onChange: (ids: number[]) => void;
   categories?: Category[];
   allowCreate?: boolean;
-  compact?: boolean;
 }) {
   const data = useData();
   const cats = props.categories ?? data.categories;
@@ -54,21 +51,6 @@ export function CategoryChips(props: {
       <CategoryLabel c={c} />
     </button>
   );
-
-  if (props.compact) {
-    return (
-      <div className="chip-groups compact">
-        {GROUPS.map((g) => {
-          const items = cats.filter((c) => c.kind === g.kind);
-          return items.length ? (
-            <div key={g.kind} className="chips">
-              {items.map(chip)}
-            </div>
-          ) : null;
-        })}
-      </div>
-    );
-  }
 
   const chosen = props.selected.map((id) => cats.find((c) => c.id === id)).filter((c) => c !== undefined);
   const groups = GROUPS.filter((g) => props.allowCreate || cats.some((c) => c.kind === g.kind));

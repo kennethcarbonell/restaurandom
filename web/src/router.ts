@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Tiny hash router: #/pick, #/spots, #/spots/12, #/spots/12/edit, #/add, #/add/search, #/categories.
+ * Tiny hash router: #/pick, #/spots, #/spots/12, #/spots/12/edit, #/add, #/add/search, #/categories,
+ * #/account, #/invite/<token>.
  * Hash routes keep the back button working and need no server config.
  */
 export type Route =
@@ -10,7 +11,9 @@ export type Route =
   | { name: 'spot'; id: number }
   | { name: 'edit'; id: number }
   | { name: 'add'; mode: 'custom' | 'search' }
-  | { name: 'categories' };
+  | { name: 'categories' }
+  | { name: 'account' }
+  | { name: 'invite'; token: string };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -23,6 +26,10 @@ export function parseRoute(hash: string): Route {
       return { name: 'add', mode: parts[1] === 'search' ? 'search' : 'custom' };
     case 'categories':
       return { name: 'categories' };
+    case 'account':
+      return { name: 'account' };
+    case 'invite':
+      return parts[1] ? { name: 'invite', token: parts[1] } : { name: 'pick' };
     default:
       return { name: 'pick' };
   }
@@ -36,6 +43,8 @@ export const href = {
   add: '#/add',
   addSearch: '#/add/search',
   categories: '#/categories',
+  account: '#/account',
+  invite: (token: string) => `#/invite/${token}`,
 };
 
 export const navigate = (to: string, opts: { replace?: boolean } = {}) => {

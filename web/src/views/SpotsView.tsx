@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { CategoryChips } from '../components/CategoryChips.tsx';
 import { SpotRow } from '../components/SpotCard.tsx';
-import { useData, useStoredState } from '../data.tsx';
+import { matchesCategories, useData, usePruneDeletedCategories, useStoredState } from '../data.tsx';
 import { href } from '../router.ts';
 import { ThemeToggle } from '../components/ThemeToggle.tsx';
 
@@ -21,15 +21,14 @@ export function SpotsView() {
     categoryIds: [] as number[],
     showCats: false,
   });
+  usePruneDeletedCategories(state.categoryIds, (categoryIds) => setState((st) => ({ ...st, categoryIds })));
   const [search, setSearch] = useState('');
   const q = useDeferredValue(search.trim().toLowerCase());
-
-  const used = useMemo(() => categories.filter((c) => c.spotCount > 0), [categories]);
 
   const filtered = useMemo(() => {
     const terms = q.split(/\s+/).filter(Boolean);
     let list = spots.filter((s) => {
-      if (state.categoryIds.length && !state.categoryIds.some((id) => s.categoryIds.includes(id))) return false;
+      if (state.categoryIds.length && !matchesCategories(s.categoryIds, state.categoryIds, categoryById)) return false;
       if (!terms.length) return true;
       const hay = [
         s.name,
@@ -90,7 +89,7 @@ export function SpotsView() {
             </button>
           ))}
         </div>
-        {used.length > 0 && (
+        {categories.length > 0 && (
           <button
             className={state.categoryIds.length ? 'btn small filter-btn active' : 'btn small filter-btn'}
             onClick={() => setState({ ...state, showCats: !state.showCats })}
@@ -101,11 +100,10 @@ export function SpotsView() {
         )}
       </div>
 
-      {state.showCats && used.length > 0 && (
+      {state.showCats && categories.length > 0 && (
         <div className="card">
+          {/* Every category from the Categories screen, a tab per group. */}
           <CategoryChips
-            compact
-            categories={used}
             selected={state.categoryIds}
             onChange={(categoryIds) => setState({ ...state, categoryIds })}
           />

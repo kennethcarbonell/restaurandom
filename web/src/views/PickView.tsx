@@ -180,8 +180,8 @@ export function PickView() {
                   </div>
                 )}
               </div>
+              {/* A tab per group (Cuisine / Type / Dining / Other), like the spot form. */}
               <CategoryChips
-                compact
                 categories={usedCategories}
                 selected={filters.categoryIds}
                 onChange={(categoryIds) => setFilters({ ...filters, categoryIds })}

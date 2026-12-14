@@ -282,10 +282,6 @@ textarea {
   gap: 12px;
 }
 
-.chip-groups.compact {
-  gap: 6px;
-}
-
 .chip-group-label {
   font-size: 0.8rem;
   font-weight: 600;

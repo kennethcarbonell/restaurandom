@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type PickRequest, type Spot } from '../api.ts';
 import { CategoryChips } from '../components/CategoryChips.tsx';
 import { PriceChips } from '../components/PriceChips.tsx';
@@ -43,8 +43,6 @@ export function PickView() {
   const [error, setError] = useState<string | null>(null);
   const seen = useRef<number[]>([]);
 
-  // Only offer categories that are actually used, so the list stays short.
-  const usedCategories = useMemo(() => categories.filter((c) => c.spotCount > 0), [categories]);
   const activeFilterCount =
     (filters.categoryIds.length ? 1 : 0) +
     (filters.prices.length ? 1 : 0) +
@@ -162,7 +160,7 @@ export function PickView() {
 
       {showFilters && (
         <div className="card filters">
-          {usedCategories.length > 0 && (
+          {categories.length > 0 && (
             <div className="filter-block">
               <div className="filter-title">
                 <span>Craving</span>
@@ -180,9 +178,8 @@ export function PickView() {
                   </div>
                 )}
               </div>
-              {/* A tab per group (Cuisine / Type / Dining / Other), like the spot form. */}
+              {/* Every category from the Categories screen, a tab per group, like the spot form. */}
               <CategoryChips
-                categories={usedCategories}
                 selected={filters.categoryIds}
                 onChange={(categoryIds) => setFilters({ ...filters, categoryIds })}
               />

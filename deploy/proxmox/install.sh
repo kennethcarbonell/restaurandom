@@ -26,6 +26,8 @@ systemctl enable --now docker
 
 echo "==> Getting Restaurandom into $APP_DIR"
 if [ -d "$APP_DIR/.git" ]; then
+  # Updating: back up the data first (keeps only the newest few backups).
+  [ -x "$APP_DIR/deploy/backup.sh" ] && "$APP_DIR/deploy/backup.sh"
   git -C "$APP_DIR" pull --ff-only
 else
   git clone "$REPO" "$APP_DIR"
@@ -46,6 +48,7 @@ echo "==> Starting"
 # Use the prebuilt image when it's available, otherwise build here.
 if docker compose pull 2>/dev/null; then
   docker compose up -d
+  docker image prune -f >/dev/null
 else
   docker compose up -d --build
 fi

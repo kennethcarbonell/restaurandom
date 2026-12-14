@@ -5,3 +5,4 @@ data
 .env
 *.db*
 **/*.test.ts
+backups

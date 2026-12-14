@@ -25,18 +25,9 @@ Restaurandom is one small Docker container (about 350 MB image, ~50 MB RAM). The
    The script installs Docker, puts the app in `/opt/restaurandom`, asks for your Geoapify key and an optional password, and starts it. It prints the address, e.g. `http://192.168.1.50:8080`.
 3. On your phone, open that address and use **Add to Home Screen**.
 
-**Update** later by running the same script again (keeps your data and settings), or:
+**Update** later with `/opt/restaurandom/deploy/update.sh` (or by running the install script again). It backs up your data, pulls the new version, restarts, and removes the old image. Your data and settings are kept.
 
-```sh
-cd /opt/restaurandom && git pull && docker compose pull && docker compose up -d
-```
-
-**Backups**: Proxmox's normal container backup (vzdump) captures everything. For a quick copy of just the data:
-
-```sh
-docker compose exec restaurandom node -e "new (require('node:sqlite').DatabaseSync)('/data/restaurandom.db').exec(\"VACUUM INTO '/data/backup.db'\")"
-docker compose cp restaurandom:/data/backup.db ./restaurandom-backup.db
-```
+**Backups**: `deploy/backup.sh` saves the database and session secret to `/opt/restaurandom/backups/restaurandom-<date>.tgz` and keeps only the newest 3 (set `BACKUP_KEEP` for more or fewer), so backups never pile up. Updates run it automatically. Proxmox's normal container backup (vzdump) captures everything too. Restore steps are at the top of the script.
 
 **Reaching it away from home**: keep it on your LAN and use a VPN like Tailscale or WireGuard, or put it behind a reverse proxy (Nginx Proxy Manager, Caddy, Cloudflare Tunnel) and set `APP_PASSWORD`.
 

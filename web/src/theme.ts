@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export type Theme = 'system' | 'light' | 'dark';
 
 const KEY = 'rr.theme';
@@ -28,4 +30,18 @@ export function setTheme(theme: Theme) {
     const forMedia = m.media.includes('dark') ? 'dark' : 'light';
     m.content = COLORS[theme === 'system' ? forMedia : theme];
   });
+  window.dispatchEvent(new Event(EVENT));
+}
+
+const EVENT = 'rr-theme';
+
+/** The current theme choice, kept in step across every screen (tab screens stay mounted). */
+export function useTheme(): Theme {
+  const [theme, set] = useState<Theme>(getTheme);
+  useEffect(() => {
+    const update = () => set(getTheme());
+    window.addEventListener(EVENT, update);
+    return () => window.removeEventListener(EVENT, update);
+  }, []);
+  return theme;
 }

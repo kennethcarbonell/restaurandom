@@ -1540,6 +1540,32 @@ a:focus-visible {
 
 
 
+/* ---------- tab screens ---------- */
+
+/* Hidden tab screens keep their layout (content-visibility keeps the
+   rendering state), so showing one again is a quick swap with nothing to
+   draw in piece by piece. Older browsers fall back to display: none. */
+.pane {
+  display: none;
+}
+
+@supports (content-visibility: hidden) {
+  .pane {
+    display: block;
+    content-visibility: hidden;
+    contain-intrinsic-size: none;
+    height: 0;
+    overflow: hidden;
+  }
+}
+
+.pane.on {
+  display: block;
+  content-visibility: visible;
+  height: auto;
+  overflow: visible;
+}
+
 /* ---------- settings ---------- */
 
 .settings-view {

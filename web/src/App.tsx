@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, setUnauthorizedHandler, type Session } from './api.ts';
 import { TabBar } from './components/TabBar.tsx';
 import { DataProvider, useData } from './data.tsx';
@@ -60,9 +60,24 @@ function SignedOut({ session, onSignedIn }: { session: Session; onSignedIn: () =
   return <LoginView accounts={session.accounts} onSignedIn={onSignedIn} />;
 }
 
+/** The bottom-bar tabs. Their screens stay mounted, so switching tabs only shows or hides them. */
+const TABS = ['pick', 'spots', 'add', 'categories', 'settings'] as const;
+type TabName = (typeof TABS)[number];
+
 function Shell({ onSessionChange }: { onSessionChange: () => void }) {
   const route = useRoute();
   const { error, refresh } = useData();
+  const tab = (TABS as readonly string[]).includes(route.name) ? (route.name as TabName) : null;
+  const addMode = route.name === 'add' ? route.mode : 'custom';
+
+  const screens: Record<TabName, ReactNode> = {
+    pick: <PickView />,
+    spots: <SpotsView />,
+    add: <AddView mode={addMode} />,
+    categories: <CategoriesView />,
+    settings: <SettingsView onSessionChange={onSessionChange} />,
+  };
+
   return (
     <div className="app">
       <main className="content">
@@ -74,13 +89,19 @@ function Shell({ onSessionChange }: { onSessionChange: () => void }) {
             </button>
           </div>
         )}
-        {route.name === 'pick' && <PickView />}
-        {route.name === 'spots' && <SpotsView />}
+        {/*
+          Every tab screen is built once and kept. Switching tabs used to
+          rebuild the whole screen, and the iPhone Home Screen app showed it
+          being drawn in (categories and emoji popping in). Now a switch only
+          shows a screen that is already built and laid out.
+        */}
+        {TABS.map((name) => (
+          <div key={name} className={tab === name ? 'pane on' : 'pane'} inert={tab !== name}>
+            {screens[name]}
+          </div>
+        ))}
         {route.name === 'spot' && <SpotDetail id={route.id} />}
         {route.name === 'edit' && <SpotForm key={`edit-${route.id}`} spotId={route.id} />}
-        {route.name === 'add' && <AddView mode={route.mode} />}
-        {route.name === 'categories' && <CategoriesView />}
-        {route.name === 'settings' && <SettingsView onSessionChange={onSessionChange} />}
         {route.name === 'invite' && <InviteSignedIn />}
       </main>
       <TabBar route={route} />

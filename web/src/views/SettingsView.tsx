@@ -3,7 +3,7 @@ import { api, type Invite, type NewAccount, type Person, type User } from '../ap
 import { SearchArea } from '../components/SearchArea.tsx';
 import { useData } from '../data.tsx';
 import { href } from '../router.ts';
-import { getTheme, setTheme, type Theme } from '../theme.ts';
+import { setTheme, useTheme, type Theme } from '../theme.ts';
 import { useToast } from '../toast.tsx';
 
 /**
@@ -80,7 +80,7 @@ const APPEARANCE: { value: Theme; label: string }[] = [
 ];
 
 function Appearance() {
-  const [theme, set] = useState<Theme>(getTheme);
+  const theme = useTheme();
   return (
     <div className="segmented" role="group" aria-label="Appearance">
       {APPEARANCE.map((o) => (
@@ -91,7 +91,6 @@ function Appearance() {
           aria-pressed={theme === o.value}
           onClick={() => {
             setTheme(o.value);
-            set(o.value);
           }}
         >
           {o.label}

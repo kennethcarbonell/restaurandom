@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { href } from '../router.ts';
-import { getTheme, setTheme, type Theme } from '../theme.ts';
+import { setTheme, useTheme, type Theme } from '../theme.ts';
 
 const OPTIONS: { value: Theme; label: string; icon: string }[] = [
   { value: 'system', label: 'Match device', icon: '🌗' },
@@ -10,7 +10,7 @@ const OPTIONS: { value: Theme; label: string; icon: string }[] = [
 
 /** Small light/dark menu for the top-right corner of each screen, with a link to Settings. */
 export function ThemeToggle() {
-  const [theme, set] = useState<Theme>(getTheme);
+  const theme = useTheme();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -53,7 +53,6 @@ export function ThemeToggle() {
               className={theme === o.value ? 'on' : ''}
               onClick={() => {
                 setTheme(o.value);
-                set(o.value);
                 setOpen(false);
               }}
             >

@@ -42,7 +42,18 @@ const fromSpot = (s?: Spot): FormState => ({
  * Add or edit a spot. `place` pre-fills a new spot from an online search
  * result; `embedded` drops the page header (when shown inside the Add tabs).
  */
-export function SpotForm({ spotId, place, embedded }: { spotId?: number; place?: PlaceResult; embedded?: boolean }) {
+export function SpotForm({
+  spotId,
+  place,
+  embedded,
+  onAdded,
+}: {
+  spotId?: number;
+  place?: PlaceResult;
+  embedded?: boolean;
+  /** Called after a new spot is saved (the Add tab stays mounted, so it clears itself). */
+  onAdded?: () => void;
+}) {
   const { spots, categories, upsertSpot, removeSpot, session, loaded } = useData();
   const toast = useToast();
   const existing = spotId ? spots.find((s) => s.id === spotId) : undefined;
@@ -100,6 +111,7 @@ export function SpotForm({ spotId, place, embedded }: { spotId?: number; place?:
       if (spotId) navigate(href.spot(saved.id), { replace: true });
       else {
         setForm(fromSpot());
+        onAdded?.();
         navigate(href.spot(saved.id));
       }
     } catch (err) {

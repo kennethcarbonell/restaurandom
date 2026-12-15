@@ -60,7 +60,7 @@ export function AddView({ mode }: { mode: 'custom' | 'search' }) {
                   </button>
                   <span className="muted small">Check the details, then save.</span>
                 </div>
-                <SpotForm key={picked.id} place={picked} embedded />
+                <SpotForm key={picked.id} place={picked} embedded onAdded={() => setPicked(null)} />
               </>
             )}
           </>

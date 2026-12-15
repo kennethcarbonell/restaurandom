@@ -1141,9 +1141,9 @@ a:focus-visible {
   justify-content: center;
   gap: 4px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: saturate(1.6) blur(14px);
-  -webkit-backdrop-filter: saturate(1.6) blur(14px);
+  /* Solid, not a blurred see-through bar: on iPhone the blur has to be redrawn
+     whenever the screen behind it changes, which flickered on tab switches. */
+  background: var(--surface);
   border-top: 1px solid var(--line);
 }
 
@@ -1579,6 +1579,10 @@ a:focus-visible {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.settings-version {
+  margin-top: 18px;
 }
 
 .settings-hint {

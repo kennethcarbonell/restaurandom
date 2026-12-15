@@ -30,6 +30,13 @@ if (existsSync(path.join(webDir, 'index.html'))) {
     await next();
     if (c.res.ok) c.res.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   });
+  // The page itself must never be cached: the iPhone Home Screen app otherwise
+  // keeps running an old version after an update.
+  app.use('*', async (c, next) => {
+    await next();
+    if (c.res.headers.get('Content-Type')?.startsWith('text/html') || c.req.path.endsWith('.webmanifest'))
+      c.res.headers.set('Cache-Control', 'no-cache');
+  });
   app.use('*', serveStatic({ root: './dist' }));
   app.get('*', (c) => c.html(indexHtml)); // client-side routes
 }

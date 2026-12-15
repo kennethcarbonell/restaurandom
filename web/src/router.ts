@@ -49,10 +49,28 @@ export const href = {
   invite: (token: string) => `#/invite/${token}`,
 };
 
+/**
+ * Move to an in-app address without a browser navigation. A real navigation
+ * (even just a #hash change) makes the iPhone Home Screen app redraw the
+ * whole page, which showed as a flicker on every tab switch.
+ */
 export const navigate = (to: string, opts: { replace?: boolean } = {}) => {
-  if (opts.replace) location.replace(to);
-  else location.hash = to;
+  if (to === location.hash || (to === '#/' && !location.hash)) return void window.scrollTo(0, 0);
+  if (opts.replace) history.replaceState(null, '', to);
+  else history.pushState(null, '', to);
+  window.dispatchEvent(new Event(ROUTE_EVENT));
 };
+
+const ROUTE_EVENT = 'rr-route';
+
+// In-app links (href="#/...") go through navigate() instead of the browser.
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = (e.target as Element | null)?.closest?.('a[href^="#/"]');
+  if (!a || a.getAttribute('target')) return;
+  e.preventDefault();
+  navigate(a.getAttribute('href')!);
+});
 
 // We put each screen at the top ourselves; the browser restoring an old scroll
 // position after the swap makes the page jump on iPhone.
@@ -60,9 +78,8 @@ if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 /**
  * The current route. The swap to the new screen and the scroll to the top
- * happen in the same frame: rendering synchronously (flushSync) on hashchange
- * means the phone never paints the old screen scrolled up, or a half-drawn new
- * one, which showed as a flicker in the iPhone Home Screen app.
+ * happen in the same frame (flushSync), so the phone never paints the old
+ * screen scrolled up or a half-drawn new one.
  */
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
@@ -71,8 +88,14 @@ export function useRoute(): Route {
       flushSync(() => setRoute(parseRoute(location.hash)));
       window.scrollTo(0, 0);
     };
+    window.addEventListener(ROUTE_EVENT, update);
+    window.addEventListener('popstate', update);
     window.addEventListener('hashchange', update);
-    return () => window.removeEventListener('hashchange', update);
+    return () => {
+      window.removeEventListener(ROUTE_EVENT, update);
+      window.removeEventListener('popstate', update);
+      window.removeEventListener('hashchange', update);
+    };
   }, []);
   return route;
 }

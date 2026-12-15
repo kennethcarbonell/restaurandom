@@ -69,6 +69,11 @@ export function SettingsView({ onSessionChange }: { onSessionChange: () => void 
           <People me={user} />
         </>
       )}
+
+      <p className="muted small center settings-version">
+        Version from{' '}
+        {new Date(__BUILD_TIME__).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+      </p>
     </section>
   );
 }

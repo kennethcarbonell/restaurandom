@@ -6,7 +6,7 @@ import { useRoute } from './router.ts';
 import { ToastProvider } from './toast.tsx';
 import { AddView } from './views/AddView.tsx';
 import { CategoriesView } from './views/CategoriesView.tsx';
-import { AccountView, InviteView } from './views/AccountView.tsx';
+import { InviteView, SettingsView } from './views/SettingsView.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { PickView } from './views/PickView.tsx';
 import { SpotDetail } from './views/SpotDetail.tsx';
@@ -80,7 +80,7 @@ function Shell({ onSessionChange }: { onSessionChange: () => void }) {
         {route.name === 'edit' && <SpotForm key={`edit-${route.id}`} spotId={route.id} />}
         {route.name === 'add' && <AddView mode={route.mode} />}
         {route.name === 'categories' && <CategoriesView />}
-        {route.name === 'account' && <AccountView onSessionChange={onSessionChange} />}
+        {route.name === 'settings' && <SettingsView onSessionChange={onSessionChange} />}
         {route.name === 'invite' && <InviteSignedIn />}
       </main>
       <TabBar route={route} />
@@ -94,8 +94,8 @@ function InviteSignedIn() {
     <section className="view">
       <div className="empty">
         <p>This is an invite link for someone new. Sign out first if you want to make a second account with it.</p>
-        <a className="btn" href="#/account">
-          Go to Account
+        <a className="btn" href="#/settings">
+          Go to Settings
         </a>
       </div>
     </section>

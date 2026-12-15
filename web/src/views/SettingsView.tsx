@@ -1,25 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type Invite, type NewAccount, type User } from '../api.ts';
-import { ThemeToggle } from '../components/ThemeToggle.tsx';
+import { api, type Invite, type NewAccount, type Person, type User } from '../api.ts';
+import { SearchArea } from '../components/SearchArea.tsx';
 import { useData } from '../data.tsx';
 import { href } from '../router.ts';
+import { getTheme, setTheme, type Theme } from '../theme.ts';
 import { useToast } from '../toast.tsx';
 
-/** Your account, and (for the admin) the people who can use this Restaurandom. */
-export function AccountView({ onSessionChange }: { onSessionChange: () => void }) {
+/**
+ * Settings tab: your account, appearance, search area and (for the admin)
+ * every account on this Restaurandom plus invite links.
+ */
+export function SettingsView({ onSessionChange }: { onSessionChange: () => void }) {
   const { session } = useData();
   const user = session.user;
 
   return (
-    <section className="view account-view">
+    <section className="view settings-view">
       <header className="view-header">
-        <a className="back" href={href.pick} aria-label="Back">
-          ‹
-        </a>
-        <h1>Account</h1>
-        <ThemeToggle />
+        <h1>Settings</h1>
       </header>
 
+      <h2 className="settings-label">Your account</h2>
       {!session.accounts ? (
         <SetupAccount onDone={onSessionChange} />
       ) : (
@@ -51,11 +52,52 @@ export function AccountView({ onSessionChange }: { onSessionChange: () => void }
               </button>
             </div>
             <ChangePassword />
-            {user.isAdmin && <People me={user} />}
           </>
         )
       )}
+
+      <h2 className="settings-label">Appearance</h2>
+      <Appearance />
+
+      <h2 className="settings-label">Search area</h2>
+      <p className="muted small settings-hint">Where Add › Search looks for places.</p>
+      <SearchArea onChange={() => {}} />
+
+      {user?.isAdmin && session.accounts && (
+        <>
+          <h2 className="settings-label">Accounts</h2>
+          <People me={user} />
+        </>
+      )}
     </section>
+  );
+}
+
+const APPEARANCE: { value: Theme; label: string }[] = [
+  { value: 'system', label: '🌗 Match device' },
+  { value: 'light', label: '☀️ Light' },
+  { value: 'dark', label: '🌙 Dark' },
+];
+
+function Appearance() {
+  const [theme, set] = useState<Theme>(getTheme);
+  return (
+    <div className="segmented" role="group" aria-label="Appearance">
+      {APPEARANCE.map((o) => (
+        <button
+          type="button"
+          key={o.value}
+          className={theme === o.value ? 'seg on' : 'seg'}
+          aria-pressed={theme === o.value}
+          onClick={() => {
+            setTheme(o.value);
+            set(o.value);
+          }}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -207,12 +249,14 @@ function ChangePassword() {
 }
 
 const inviteUrl = (token: string) => `${location.origin}${location.pathname}${href.invite(token)}`;
+const joinedDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /** Admin: who has an account, and invite links for new people. */
 function People({ me }: { me: User }) {
   const toast = useToast();
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<Person[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [fresh, setFresh] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<number | null>(null);
@@ -248,7 +292,9 @@ function People({ me }: { me: User }) {
 
   return (
     <div className="card">
-      <h2 className="card-title">People</h2>
+      <p className="muted small">
+        {users.length === 1 ? 'Just you so far.' : `${users.length} people use this Restaurandom.`} Each person has their own list.
+      </p>
       <ul className="people">
         {users.map((u) => (
           <li key={u.id}>
@@ -256,8 +302,14 @@ function People({ me }: { me: User }) {
               {u.displayName.slice(0, 1).toUpperCase()}
             </span>
             <span className="people-name">
-              {u.displayName} <span className="muted small">@{u.username}</span>
-              {u.id === me.id && <span className="muted small"> · you</span>}
+              <span className="people-line">
+                {u.displayName} <span className="muted small">@{u.username}</span>
+                {u.id === me.id && <span className="muted small"> · you</span>}
+                {u.isAdmin && <span className="badge">admin</span>}
+              </span>
+              <span className="muted small">
+                {u.spotCount} {u.spotCount === 1 ? 'spot' : 'spots'} · joined {joinedDate(u.createdAt)}
+              </span>
             </span>
             {u.id !== me.id && !u.isAdmin && (
               <button

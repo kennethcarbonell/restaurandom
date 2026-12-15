@@ -6,6 +6,7 @@ const tabs = [
   { key: 'spots', label: 'Spots', to: href.spots, icon: '📍' },
   { key: 'add', label: 'Add', to: href.add, icon: '＋' },
   { key: 'categories', label: 'Categories', to: href.categories, icon: '🏷️' },
+  { key: 'settings', label: 'Settings', to: href.settings, icon: '⚙️' },
 ] as const;
 
 export function TabBar({ route }: { route: Route }) {

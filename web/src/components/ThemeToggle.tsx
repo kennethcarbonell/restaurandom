@@ -8,7 +8,7 @@ const OPTIONS: { value: Theme; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: '🌙' },
 ];
 
-/** Small light/dark menu for the top-right corner of each screen, with a link to Account. */
+/** Small light/dark menu for the top-right corner of each screen, with a link to Settings. */
 export function ThemeToggle() {
   const [theme, set] = useState<Theme>(getTheme);
   const [open, setOpen] = useState(false);
@@ -62,8 +62,8 @@ export function ThemeToggle() {
             </button>
           ))}
           <hr />
-          <a role="menuitem" href={href.account} onClick={() => setOpen(false)}>
-            <span aria-hidden>👤</span> Account &amp; people
+          <a role="menuitem" href={href.settings} onClick={() => setOpen(false)}>
+            <span aria-hidden>⚙️</span> Settings
           </a>
         </div>
       )}

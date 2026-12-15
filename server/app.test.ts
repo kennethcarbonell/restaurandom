@@ -627,7 +627,13 @@ test('accounts: set up, invite someone, separate lists, password change signs ou
   assert.equal((await call('GET', '/spots', undefined, ken)).body.length, 1);
   assert.equal((await call('GET', '/users', undefined, sam)).status, 403);
   assert.equal((await call('POST', '/invites', undefined, sam)).status, 403);
-  assert.equal((await call('GET', '/users', undefined, ken)).body.length, 2);
+  const people = (await call('GET', '/users', undefined, ken)).body;
+  assert.equal(people.length, 2);
+  assert.deepEqual(
+    people.map((p: { spotCount: number }) => p.spotCount),
+    [1, 1],
+    'each account shows its own spot count',
+  );
 
   // Password change: wrong current password refused; other devices signed out, this one stays.
   const samPhone = { cookie: (await call('POST', '/login', { username: 'sam', password: 'pho-for-days' })).headers.get('set-cookie')!.split(';')[0] };

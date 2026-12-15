@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 /**
  * Tiny hash router: #/pick, #/spots, #/spots/12, #/spots/12/edit, #/add, #/add/search, #/categories,
- * #/account, #/invite/<token>.
+ * #/settings (#/account is an old alias), #/invite/<token>.
  * Hash routes keep the back button working and need no server config.
  */
 export type Route =
@@ -12,7 +13,7 @@ export type Route =
   | { name: 'edit'; id: number }
   | { name: 'add'; mode: 'custom' | 'search' }
   | { name: 'categories' }
-  | { name: 'account' }
+  | { name: 'settings' }
   | { name: 'invite'; token: string };
 
 export function parseRoute(hash: string): Route {
@@ -26,8 +27,9 @@ export function parseRoute(hash: string): Route {
       return { name: 'add', mode: parts[1] === 'search' ? 'search' : 'custom' };
     case 'categories':
       return { name: 'categories' };
+    case 'settings':
     case 'account':
-      return { name: 'account' };
+      return { name: 'settings' };
     case 'invite':
       return parts[1] ? { name: 'invite', token: parts[1] } : { name: 'pick' };
     default:
@@ -43,7 +45,7 @@ export const href = {
   add: '#/add',
   addSearch: '#/add/search',
   categories: '#/categories',
-  account: '#/account',
+  settings: '#/settings',
   invite: (token: string) => `#/invite/${token}`,
 };
 
@@ -52,11 +54,21 @@ export const navigate = (to: string, opts: { replace?: boolean } = {}) => {
   else location.hash = to;
 };
 
+// We put each screen at the top ourselves; the browser restoring an old scroll
+// position after the swap makes the page jump on iPhone.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+/**
+ * The current route. The swap to the new screen and the scroll to the top
+ * happen in the same frame: rendering synchronously (flushSync) on hashchange
+ * means the phone never paints the old screen scrolled up, or a half-drawn new
+ * one, which showed as a flicker in the iPhone Home Screen app.
+ */
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   useEffect(() => {
     const update = () => {
-      setRoute(parseRoute(location.hash));
+      flushSync(() => setRoute(parseRoute(location.hash)));
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', update);

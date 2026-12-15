@@ -55,6 +55,7 @@ export type Settings = {
 };
 
 export type User = { id: number; username: string; displayName: string; isAdmin: boolean; createdAt: string };
+export type Person = User & { spotCount: number };
 export type Invite = { id: number; createdAt: string; expiresAt: string; createdBy: string };
 export type NewAccount = { username: string; displayName: string; password: string };
 
@@ -125,7 +126,7 @@ export const api = {
   setupAccount: (input: NewAccount) => request<User>('POST', '/account/setup', input),
   updateAccount: (input: { displayName?: string; currentPassword?: string; newPassword?: string }) =>
     request<User>('PATCH', '/account', input),
-  users: () => request<User[]>('GET', '/users'),
+  users: () => request<Person[]>('GET', '/users'),
   removeUser: (id: number) => request<void>('DELETE', `/users/${id}`),
   invites: () => request<Invite[]>('GET', '/invites'),
   createInvite: () => request<{ token: string; invite: Invite }>('POST', '/invites'),

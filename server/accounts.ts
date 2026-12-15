@@ -85,6 +85,16 @@ export class Accounts {
     return (this.db.prepare(`SELECT * FROM users ORDER BY id`).all() as UserRow[]).map(toUser);
   }
 
+  /** Everyone, with how many spots each has saved (for the admin's Settings page). */
+  people(): (User & { spotCount: number })[] {
+    const rows = this.db
+      .prepare(
+        `SELECT u.*, (SELECT COUNT(*) FROM spots s WHERE s.user_id = u.id) AS spot_count FROM users u ORDER BY u.id`,
+      )
+      .all() as (UserRow & { spot_count: number })[];
+    return rows.map((r) => ({ ...toUser(r), spotCount: Number(r.spot_count) }));
+  }
+
   /** The user for a correct username and password, else null. */
   async login(username: string, password: string): Promise<{ user: User; version: number } | null> {
     const r = this.db.prepare(`SELECT * FROM users WHERE lower(username) = lower(?)`).get(username.trim()) as

@@ -61,6 +61,9 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Paint the page color on the root too, so nothing white shows between
+     screens, behind the rubber-band scroll or under the iPhone status bar. */
+  background: var(--bg);
 }
 
 body {
@@ -1168,7 +1171,11 @@ a:focus-visible {
 }
 
 .tab {
-  transition: background 0.15s ease, color 0.15s ease;
+  /* No color fade: on iPhone the fade plus the page swap read as a flicker. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 
 .tab.on {
@@ -1533,12 +1540,35 @@ a:focus-visible {
 
 
 
-/* ---------- account ---------- */
+/* ---------- settings ---------- */
 
-.account-view .card + .card,
-.account-view .card + .btn,
-.account-view .btn + .card {
-  margin-top: 12px;
+.settings-view {
+  gap: 10px;
+}
+
+.settings-label {
+  margin: 14px 4px 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.settings-hint {
+  margin: -4px 4px 0;
+}
+
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: 1px;
 }
 
 .account-who {
@@ -1585,6 +1615,8 @@ a:focus-visible {
 .people-name {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .invite-link {

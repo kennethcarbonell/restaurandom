@@ -13,6 +13,12 @@
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Restaurandom</title>
+    <style>
+      /* Page color before the stylesheet loads, so the Home Screen app never flashes white. */
+      html { background: #fff8f0; color-scheme: light dark; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme='light']) { background: #171311; } }
+      html[data-theme='dark'] { background: #171311; }
+    </style>
     <script>
       // Apply the saved Light/Dark choice before first paint (see src/theme.ts).
       try {

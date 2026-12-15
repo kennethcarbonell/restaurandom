@@ -254,7 +254,7 @@ export function createApp(deps: {
   };
   api.get('/users', (c) => {
     admin(c);
-    return c.json(accounts.list());
+    return c.json(accounts.people());
   });
   api.delete('/users/:id', (c) => {
     admin(c);

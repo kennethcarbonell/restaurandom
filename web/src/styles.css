@@ -6,9 +6,9 @@
   --text: #2a1f1a;
   --muted: #7d6a5f;
   --line: #eedfd1;
-  --accent: #e4572e;
-  --accent-text: #ffffff;
-  --accent-soft: #fde3d8;
+  --accent: var(--accent-l, #e4572e);
+  --accent-text: var(--accent-l-text, #ffffff);
+  --accent-soft: var(--accent-l-soft, #fde3d8);
   --gold: #e8a317;
   --danger: #c62828;
   --shadow: 0 1px 2px rgb(60 30 10 / 0.06), 0 6px 20px rgb(60 30 10 / 0.07);
@@ -23,14 +23,13 @@
     --bg: #171311;
     --surface: #221c19;
     --surface-2: #2d2521;
-  --seg-on: #463a33;
     --seg-on: #463a33;
     --text: #f6ece4;
     --muted: #b5a397;
     --line: #3a302a;
-    --accent: #ff7f57;
-    --accent-text: #1a1210;
-    --accent-soft: #46271d;
+    --accent: var(--accent-d, #ff7f57);
+    --accent-text: var(--accent-d-text, #1a1210);
+    --accent-soft: var(--accent-d-soft, #46271d);
     --gold: #f5b83d;
     --danger: #ff7070;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);
@@ -46,9 +45,9 @@
   --text: #f6ece4;
   --muted: #b5a397;
   --line: #3a302a;
-  --accent: #ff7f57;
-  --accent-text: #1a1210;
-  --accent-soft: #46271d;
+  --accent: var(--accent-d, #ff7f57);
+  --accent-text: var(--accent-d-text, #1a1210);
+  --accent-soft: var(--accent-d-soft, #46271d);
   --gold: #f5b83d;
   --danger: #ff7070;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);
@@ -1658,4 +1657,77 @@ a:focus-visible {
 .invite-link input {
   font-size: 0.85rem;
   min-height: 40px;
+}
+
+/* ---------- accent color ---------- */
+
+.accent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.accent-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.accent-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 10px;
+  justify-items: center;
+}
+
+.swatch {
+  --swatch: var(--swatch-l);
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: var(--swatch);
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
+  display: grid;
+  place-items: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .swatch {
+    --swatch: var(--swatch-d);
+  }
+}
+
+:root[data-theme='dark'] .swatch {
+  --swatch: var(--swatch-d);
+}
+
+.swatch.on {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--swatch);
+}
+
+.swatch.custom:not(.on) {
+  background: conic-gradient(#e4572e, #e8a317, #2e8a3c, #0f877c, #2f6ad8, #7a4bd0, #cc2f6b, #e4572e);
+  color: #fff;
+  font-size: 1.4rem;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+.swatch.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
+.accent-card .btn.small {
+  align-self: flex-start;
 }

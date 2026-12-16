@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { accentLight } from './accent.ts';
 
 export type Theme = 'system' | 'light' | 'dark';
 
 const KEY = 'rr.theme';
-const COLORS = { light: '#e4572e', dark: '#171311' };
+const DARK_BAR = '#171311';
 
 export function getTheme(): Theme {
   try {
@@ -25,12 +26,18 @@ export function setTheme(theme: Theme) {
   const root = document.documentElement;
   if (theme === 'system') delete root.dataset.theme;
   else root.dataset.theme = theme;
-  // Status bar color on phones.
+  updateStatusBar();
+  window.dispatchEvent(new Event(EVENT));
+}
+
+/** Status bar color on phones: the accent in light mode, the page color in dark mode. */
+export function updateStatusBar() {
+  const theme = getTheme();
+  const colors = { light: accentLight(), dark: DARK_BAR };
   document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
     const forMedia = m.media.includes('dark') ? 'dark' : 'light';
-    m.content = COLORS[theme === 'system' ? forMedia : theme];
+    m.content = colors[theme === 'system' ? forMedia : theme];
   });
-  window.dispatchEvent(new Event(EVENT));
 }
 
 const EVENT = 'rr-theme';

@@ -3,6 +3,7 @@ import { api, type Invite, type NewAccount, type Person, type User } from '../ap
 import { SearchArea } from '../components/SearchArea.tsx';
 import { useData } from '../data.tsx';
 import { href } from '../router.ts';
+import { ACCENT_PRESETS, accentColors, DEFAULT_ACCENT, setAccent, useAccent } from '../accent.ts';
 import { setTheme, useTheme, type Theme } from '../theme.ts';
 import { useToast } from '../toast.tsx';
 
@@ -58,6 +59,7 @@ export function SettingsView({ onSessionChange }: { onSessionChange: () => void 
 
       <h2 className="settings-label">Appearance</h2>
       <Appearance />
+      <AccentPicker />
 
       <h2 className="settings-label">Search area</h2>
       <p className="muted small settings-hint">Where Add › Search looks for places.</p>
@@ -101,6 +103,54 @@ function Appearance() {
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+function AccentPicker() {
+  const accent = useAccent();
+  const custom = accent.id === 'custom';
+  const customHex = custom && accent.hex ? accent.hex : '#e4572e';
+  const current = custom ? 'Custom' : (ACCENT_PRESETS.find((p) => p.id === accent.id)?.name ?? '');
+  return (
+    <div className="card accent-card">
+      <div className="accent-head">
+        <strong>Accent color</strong>
+        <span className="muted small">{current}</span>
+      </div>
+      <div className="accent-swatches" role="radiogroup" aria-label="Accent color">
+        {ACCENT_PRESETS.map((p) => (
+          <button
+            type="button"
+            key={p.id}
+            role="radio"
+            aria-checked={accent.id === p.id}
+            aria-label={p.name}
+            title={p.name}
+            className={accent.id === p.id ? 'swatch on' : 'swatch'}
+            style={{ ['--swatch-l' as string]: p.light, ['--swatch-d' as string]: p.dark }}
+            onClick={() => setAccent({ id: p.id })}
+          />
+        ))}
+        <label
+          className={custom ? 'swatch custom on' : 'swatch custom'}
+          title="Pick your own"
+          style={custom ? { ['--swatch-l' as string]: accentColors(accent).light, ['--swatch-d' as string]: accentColors(accent).dark } : undefined}
+        >
+          <input
+            type="color"
+            aria-label="Pick your own color"
+            value={customHex}
+            onChange={(e) => setAccent({ id: 'custom', hex: e.target.value })}
+          />
+          {!custom && <span aria-hidden>+</span>}
+        </label>
+      </div>
+      {accent.id !== DEFAULT_ACCENT && (
+        <button type="button" className="btn ghost small" onClick={() => setAccent({ id: DEFAULT_ACCENT })}>
+          Back to the original orange
+        </button>
+      )}
     </div>
   );
 }

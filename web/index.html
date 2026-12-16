@@ -20,15 +20,24 @@
       html[data-theme='dark'] { background: #171311; }
     </style>
     <script>
-      // Apply the saved Light/Dark choice before first paint (see src/theme.ts).
+      // Apply the saved Light/Dark choice and accent color before first paint
+      // (see src/theme.ts and src/accent.ts).
       try {
-        var t = localStorage.getItem('rr.theme');
-        if (t === 'light' || t === 'dark') {
-          document.documentElement.dataset.theme = t;
-          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
-            m.content = t === 'dark' ? '#171311' : '#e4572e';
-          });
+        var root = document.documentElement;
+        var bar = '#e4572e';
+        var a = JSON.parse(localStorage.getItem('rr.accent') || 'null');
+        if (a && a.vars) {
+          for (var k in a.vars) {
+            if (/^--accent-[ld]/.test(k) && /^#[0-9a-f]{6}$/i.test(a.vars[k])) root.style.setProperty(k, a.vars[k]);
+          }
+          if (/^#[0-9a-f]{6}$/i.test(a.vars['--accent-l'])) bar = a.vars['--accent-l'];
         }
+        var t = localStorage.getItem('rr.theme');
+        if (t === 'light' || t === 'dark') root.dataset.theme = t;
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+          var dark = t === 'dark' || (t !== 'light' && m.media.indexOf('dark') >= 0);
+          m.content = dark ? '#171311' : bar;
+        });
       } catch (e) {}
     </script>
   </head>
